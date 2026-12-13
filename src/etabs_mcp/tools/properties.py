@@ -16,7 +16,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import check_ret, error_response, success_response, to_python_list
+from etabs_mcp.helpers import api_outputs, check_ret, error_response, success_response, to_python_list
 
 # ETABS material types
 MATERIAL_TYPES = {
@@ -99,26 +99,22 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.PropMaterial.GetNameList(0, [])
-            if isinstance(ret, tuple) and ret[0] == 0:
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-                materials = []
-                for mat_name in names:
-                    try:
-                        type_ret = sm.PropMaterial.GetMaterial(mat_name, 0)
-                        if isinstance(type_ret, tuple) and type_ret[0] == 0:
-                            mat_type_num = type_ret[1]
-                            mat_type_str = next(
-                                (k for k, v in MATERIAL_TYPES.items() if v == mat_type_num),
-                                "Unknown",
-                            )
-                        else:
-                            mat_type_str = "Unknown"
-                    except Exception:
-                        mat_type_str = "Unknown"
-                    materials.append({"name": mat_name, "type": mat_type_str})
-                return success_response(materials, message=f"Found {len(materials)} material(s).")
-            return success_response([], message="No materials found.")
+            _, names = api_outputs(sm.PropMaterial.GetNameList(), "PropMaterial.GetNameList")
+            names = to_python_list(names)
+            materials = []
+            for mat_name in names:
+                try:
+                    mat_type_num, _, _, _ = api_outputs(
+                        sm.PropMaterial.GetMaterial(mat_name), "PropMaterial.GetMaterial"
+                    )
+                    mat_type_str = next(
+                        (key for key, value in MATERIAL_TYPES.items() if value == mat_type_num),
+                        "Unknown",
+                    )
+                except Exception:
+                    mat_type_str = "Unknown"
+                materials.append({"name": mat_name, "type": mat_type_str})
+            return success_response(materials, message=f"Found {len(materials)} material(s).")
         except Exception as exc:
             return error_response(str(exc))
 
@@ -222,11 +218,9 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.PropFrame.GetNameList(0, [])
-            if isinstance(ret, tuple) and ret[0] == 0:
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-                return success_response(names, message=f"Found {len(names)} frame section(s).")
-            return success_response([], message="No frame sections found.")
+            _, names = api_outputs(sm.PropFrame.GetNameList(), "PropFrame.GetNameList")
+            names = to_python_list(names)
+            return success_response(names, message=f"Found {len(names)} frame section(s).")
         except Exception as exc:
             return error_response(str(exc))
 
@@ -293,11 +287,9 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.PropArea.GetNameList(0, [])
-            if isinstance(ret, tuple) and ret[0] == 0:
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-                return success_response(names, message=f"Found {len(names)} area section(s).")
-            return success_response([], message="No area sections found.")
+            _, names = api_outputs(sm.PropArea.GetNameList(), "PropArea.GetNameList")
+            names = to_python_list(names)
+            return success_response(names, message=f"Found {len(names)} area section(s).")
         except Exception as exc:
             return error_response(str(exc))
 

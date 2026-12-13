@@ -16,7 +16,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import ITEM_TYPE, LOAD_PATTERN_TYPES, check_ret, error_response, success_response, to_python_list
+from etabs_mcp.helpers import ITEM_TYPE, LOAD_PATTERN_TYPES, api_outputs, check_ret, error_response, success_response, to_python_list
 
 
 def register(mcp: FastMCP) -> None:
@@ -73,11 +73,9 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.LoadPatterns.GetNameList(0, [])
-            if isinstance(ret, tuple) and ret[0] == 0:
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-                return success_response(names, message=f"Found {len(names)} load pattern(s).")
-            return success_response([], message="No load patterns found.")
+            _, names = api_outputs(sm.LoadPatterns.GetNameList(), "LoadPatterns.GetNameList")
+            names = to_python_list(names)
+            return success_response(names, message=f"Found {len(names)} load pattern(s).")
         except Exception as exc:
             return error_response(str(exc))
 
@@ -202,10 +200,10 @@ def register(mcp: FastMCP) -> None:
                 check_ret(ret, "RespCombo.Add")
 
             for idx, load_name in enumerate(load_names):
-                # Using eCNameType.LoadCase (1) or LoadPattern (0). Assuming LoadCase (1) by default or let ETABS resolve.
-                # In many ETABS versions, SetCaseList requires (ComboName, CType, CName, ScaleFactor)
-                # CType: 0=Load case, 1=Load combo
-                ret2 = sm.RespCombo.SetCaseList(name, 0, load_name, scale_factors[idx])
+                api_outputs(
+                    sm.RespCombo.SetCaseList(name, 0, load_name, scale_factors[idx]),
+                    "RespCombo.SetCaseList",
+                )
                 
             return success_response(
                 {"name": name, "items": len(load_names)},

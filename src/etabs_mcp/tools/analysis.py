@@ -13,7 +13,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import check_ret, error_response, success_response, to_python_list
+from etabs_mcp.helpers import api_outputs, check_ret, error_response, success_response, to_python_list
 
 
 def register(mcp: FastMCP) -> None:
@@ -62,20 +62,21 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.Analyze.GetCaseStatus(0, [], [])
-            if isinstance(ret, tuple) and ret[0] == 0:
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-                statuses_int = to_python_list(ret[3]) if len(ret) > 3 else []
-                
-                status_map = {1: "Not Run", 2: "Could Not Start", 3: "Not Finished", 4: "Finished"}
-                
-                cases = []
-                for idx, name in enumerate(names):
-                    s_int = statuses_int[idx] if idx < len(statuses_int) else 0
-                    cases.append({"case": name, "status": status_map.get(s_int, "Unknown")})
-                    
-                return success_response(cases, message=f"Found {len(cases)} analysis case(s).")
-            return success_response([], message="No analysis cases found.")
+            _, names, statuses_int = api_outputs(
+                sm.Analyze.GetCaseStatus(), "Analyze.GetCaseStatus"
+            )
+            names = to_python_list(names)
+            statuses_int = to_python_list(statuses_int)
+            status_map = {1: "Not Run", 2: "Could Not Start", 3: "Not Finished", 4: "Finished"}
+            cases = [
+                {
+                    "case": name,
+                    "status": status_map.get(statuses_int[idx], "Unknown")
+                    if idx < len(statuses_int) else "Unknown",
+                }
+                for idx, name in enumerate(names)
+            ]
+            return success_response(cases, message=f"Found {len(cases)} analysis case(s).")
         except Exception as exc:
             return error_response(str(exc))
 

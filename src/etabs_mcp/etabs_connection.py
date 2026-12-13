@@ -185,6 +185,12 @@ class ETABSConnection:
                 info["model_is_locked"] = bool(self.sap_model.GetModelIsLocked())
             except Exception:
                 info["model_file"] = "(unable to query)"
+            try:
+                version_info = self.sap_model.GetVersion()
+                if isinstance(version_info, (tuple, list)) and len(version_info) >= 3 and version_info[-1] == 0:
+                    info["version"] = str(version_info[0])
+            except Exception:
+                pass
         return info
 
     # ------------------------------------------------------------------ #

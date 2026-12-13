@@ -18,7 +18,7 @@ from typing import Optional
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import check_ret, error_response, success_response, to_python_list
+from etabs_mcp.helpers import api_outputs, check_ret, error_response, success_response, to_python_list
 
 
 def register(mcp: FastMCP) -> None:
@@ -59,13 +59,7 @@ def register(mcp: FastMCP) -> None:
             ret = conn.sap_model.PointObj.AddCartesian(
                 x, y, z, result_name, name, csys
             )
-            # The return is (ret_code, name)
-            if isinstance(ret, tuple):
-                check_ret(ret[0], "PointObj.AddCartesian")
-                result_name = ret[1] if len(ret) > 1 else name
-            else:
-                check_ret(ret, "PointObj.AddCartesian")
-                result_name = name
+            (result_name,) = api_outputs(ret, "PointObj.AddCartesian")
 
             return success_response(
                 {"name": result_name, "x": x, "y": y, "z": z},
@@ -114,12 +108,7 @@ def register(mcp: FastMCP) -> None:
                 x1, y1, z1, x2, y2, z2,
                 result_name, prop_name, name, csys,
             )
-            if isinstance(ret, tuple):
-                check_ret(ret[0], "FrameObj.AddByCoord")
-                result_name = ret[1] if len(ret) > 1 else name
-            else:
-                check_ret(ret, "FrameObj.AddByCoord")
-                result_name = name
+            (result_name,) = api_outputs(ret, "FrameObj.AddByCoord")
 
             return success_response(
                 {
@@ -185,12 +174,7 @@ def register(mcp: FastMCP) -> None:
                 num_points, x_coords, y_coords, z_coords,
                 result_name, prop_name, name, csys,
             )
-            if isinstance(ret, tuple):
-                check_ret(ret[0], "AreaObj.AddByCoord")
-                result_name = ret[1] if len(ret) > 1 else name
-            else:
-                check_ret(ret, "AreaObj.AddByCoord")
-                result_name = name
+            _, _, _, result_name = api_outputs(ret, "AreaObj.AddByCoord")
 
             return success_response(
                 {"name": result_name, "num_points": num_points, "section": prop_name},
@@ -218,21 +202,14 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            num_names = 0
-            names = []
-            ret = sm.PointObj.GetNameList(num_names, names)
-            if isinstance(ret, tuple):
-                num_names = ret[1] if len(ret) > 1 else 0
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-            else:
-                return success_response([], message="No points found.")
+            _, names = api_outputs(sm.PointObj.GetNameList(), "PointObj.GetNameList")
+            names = to_python_list(names)
 
             points = []
             for name in names:
-                x, y, z = 0.0, 0.0, 0.0
-                coord_ret = sm.PointObj.GetCoordCartesian(name, x, y, z)
-                if isinstance(coord_ret, tuple) and coord_ret[0] == 0:
-                    x, y, z = coord_ret[1], coord_ret[2], coord_ret[3]
+                x, y, z = api_outputs(
+                    sm.PointObj.GetCoordCartesian(name), "PointObj.GetCoordCartesian"
+                )
                 points.append({"name": name, "x": x, "y": y, "z": z})
 
             return success_response(
@@ -261,30 +238,26 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            num_names = 0
-            names = []
-            ret = sm.FrameObj.GetNameList(num_names, names)
-            if isinstance(ret, tuple):
-                num_names = ret[1] if len(ret) > 1 else 0
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-            else:
-                return success_response([], message="No frames found.")
+            _, names = api_outputs(sm.FrameObj.GetNameList(), "FrameObj.GetNameList")
+            names = to_python_list(names)
 
             frames = []
             for name in names:
                 frame_info = {"name": name}
                 try:
-                    pts_ret = sm.FrameObj.GetPoints(name, "", "")
-                    if isinstance(pts_ret, tuple) and pts_ret[0] == 0:
-                        frame_info["point_i"] = pts_ret[1]
-                        frame_info["point_j"] = pts_ret[2]
+                    point_i, point_j = api_outputs(
+                        sm.FrameObj.GetPoints(name), "FrameObj.GetPoints"
+                    )
+                    frame_info["point_i"] = point_i
+                    frame_info["point_j"] = point_j
                 except Exception:
                     pass
 
                 try:
-                    sec_ret = sm.FrameObj.GetSection(name, "", "")
-                    if isinstance(sec_ret, tuple) and sec_ret[0] == 0:
-                        frame_info["section"] = sec_ret[1]
+                    section, _ = api_outputs(
+                        sm.FrameObj.GetSection(name), "FrameObj.GetSection"
+                    )
+                    frame_info["section"] = section
                 except Exception:
                     pass
 
@@ -316,30 +289,26 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            num_names = 0
-            names = []
-            ret = sm.AreaObj.GetNameList(num_names, names)
-            if isinstance(ret, tuple):
-                num_names = ret[1] if len(ret) > 1 else 0
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-            else:
-                return success_response([], message="No areas found.")
+            _, names = api_outputs(sm.AreaObj.GetNameList(), "AreaObj.GetNameList")
+            names = to_python_list(names)
 
             areas = []
             for name in names:
                 area_info = {"name": name}
                 try:
-                    pts_ret = sm.AreaObj.GetPoints(name, 0, [])
-                    if isinstance(pts_ret, tuple) and pts_ret[0] == 0:
-                        area_info["num_points"] = pts_ret[1]
-                        area_info["points"] = to_python_list(pts_ret[2])
+                    num_points, points = api_outputs(
+                        sm.AreaObj.GetPoints(name), "AreaObj.GetPoints"
+                    )
+                    area_info["num_points"] = num_points
+                    area_info["points"] = to_python_list(points)
                 except Exception:
                     pass
 
                 try:
-                    sec_ret = sm.AreaObj.GetProperty(name, "")
-                    if isinstance(sec_ret, tuple) and sec_ret[0] == 0:
-                        area_info["section"] = sec_ret[1]
+                    (section,) = api_outputs(
+                        sm.AreaObj.GetProperty(name), "AreaObj.GetProperty"
+                    )
+                    area_info["section"] = section
                 except Exception:
                     pass
 

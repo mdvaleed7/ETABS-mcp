@@ -14,7 +14,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import ITEM_TYPE, check_ret, error_response, success_response, to_python_list
+from etabs_mcp.helpers import ITEM_TYPE_ELM, api_outputs, check_ret, error_response, success_response, to_python_list
 
 
 def register(mcp: FastMCP) -> None:
@@ -87,24 +87,17 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            it = ITEM_TYPE.get(item_type, 0)
-            ret = sm.Results.JointDispl(name, it, 0, [], [], [], [], [], [], [], [], [], [])
-            
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response("Failed to get joint displacements or no results available.")
-
-            num = ret[1]
-            obj_names = to_python_list(ret[2])
-            elm_names = to_python_list(ret[3])
-            load_cases = to_python_list(ret[4])
-            step_types = to_python_list(ret[5])
-            step_nums = to_python_list(ret[6])
-            u1 = to_python_list(ret[7])
-            u2 = to_python_list(ret[8])
-            u3 = to_python_list(ret[9])
-            r1 = to_python_list(ret[10])
-            r2 = to_python_list(ret[11])
-            r3 = to_python_list(ret[12])
+            it = ITEM_TYPE_ELM.get(item_type, 0)
+            (num, obj_names, _, load_cases, step_types, step_nums,
+             u1, u2, u3, r1, r2, r3) = api_outputs(
+                sm.Results.JointDispl(name, it), "Results.JointDispl"
+            )
+            obj_names = to_python_list(obj_names)
+            load_cases = to_python_list(load_cases)
+            step_types = to_python_list(step_types)
+            step_nums = to_python_list(step_nums)
+            u1, u2, u3 = map(to_python_list, (u1, u2, u3))
+            r1, r2, r3 = map(to_python_list, (r1, r2, r3))
 
             results = []
             for i in range(num):
@@ -143,21 +136,15 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            it = ITEM_TYPE.get(item_type, 0)
-            ret = sm.Results.JointReact(name, it, 0, [], [], [], [], [], [], [], [], [], [])
-            
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response("Failed to get joint reactions or no results available.")
-
-            num = ret[1]
-            obj_names = to_python_list(ret[2])
-            load_cases = to_python_list(ret[4])
-            f1 = to_python_list(ret[7])
-            f2 = to_python_list(ret[8])
-            f3 = to_python_list(ret[9])
-            m1 = to_python_list(ret[10])
-            m2 = to_python_list(ret[11])
-            m3 = to_python_list(ret[12])
+            it = ITEM_TYPE_ELM.get(item_type, 0)
+            (num, obj_names, _, load_cases, _, _,
+             f1, f2, f3, m1, m2, m3) = api_outputs(
+                sm.Results.JointReact(name, it), "Results.JointReact"
+            )
+            obj_names = to_python_list(obj_names)
+            load_cases = to_python_list(load_cases)
+            f1, f2, f3 = map(to_python_list, (f1, f2, f3))
+            m1, m2, m3 = map(to_python_list, (m1, m2, m3))
 
             results = []
             for i in range(num):
@@ -195,22 +182,15 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            it = ITEM_TYPE.get(item_type, 0)
-            ret = sm.Results.FrameForce(name, it, 0, [], [], [], [], [], [], [], [], [], [], [])
-            
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response("Failed to get frame forces or no results available.")
-
-            num = ret[1]
-            obj_names = to_python_list(ret[2])
-            obj_sta = to_python_list(ret[3])
-            load_cases = to_python_list(ret[5])
-            p = to_python_list(ret[8])
-            v2 = to_python_list(ret[9])
-            v3 = to_python_list(ret[10])
-            t = to_python_list(ret[11])
-            m2 = to_python_list(ret[12])
-            m3 = to_python_list(ret[13])
+            it = ITEM_TYPE_ELM.get(item_type, 0)
+            (num, obj_names, obj_sta, _, _, load_cases, _,
+             _, p, v2, v3, t, m2, m3) = api_outputs(
+                sm.Results.FrameForce(name, it), "Results.FrameForce"
+            )
+            obj_names = to_python_list(obj_names)
+            obj_sta = to_python_list(obj_sta)
+            load_cases = to_python_list(load_cases)
+            p, v2, v3, t, m2, m3 = map(to_python_list, (p, v2, v3, t, m2, m3))
 
             results = []
             for i in range(num):
@@ -240,19 +220,11 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.Results.BaseReact(0, [], [], [], [], [], [], [], [], [], [], [], [])
-            
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response("Failed to get base reactions or no results available.")
-
-            num = ret[1]
-            load_cases = to_python_list(ret[2])
-            fx = to_python_list(ret[5])
-            fy = to_python_list(ret[6])
-            fz = to_python_list(ret[7])
-            mx = to_python_list(ret[8])
-            my = to_python_list(ret[9])
-            mz = to_python_list(ret[10])
+            (num, load_cases, _, _, fx, fy, fz, mx, my, mz, _, _, _) = api_outputs(
+                sm.Results.BaseReact(), "Results.BaseReact"
+            )
+            load_cases = to_python_list(load_cases)
+            fx, fy, fz, mx, my, mz = map(to_python_list, (fx, fy, fz, mx, my, mz))
 
             results = []
             for i in range(num):

@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Sequence
+from contextlib import contextmanager
+from typing import Any, Iterator, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,37 @@ def check_ret(ret: int, method_name: str, *, detail: str = "") -> int:
     if ret != 0:
         raise ETABSError(method_name, ret, detail)
     return ret
+
+
+def api_outputs(result: Any, method_name: str) -> tuple:
+    """Validate a CSI call and return its ByRef outputs (status code is last)."""
+    if not isinstance(result, (tuple, list)) or not result:
+        raise RuntimeError(f"{method_name} returned no outputs.")
+    check_ret(result[-1], method_name)
+    return tuple(result[:-1])
+
+
+@contextmanager
+def selected_result_case(sap_model: Any, name: str) -> Iterator[None]:
+    """Temporarily select one result case or combo without clearing other selections."""
+    _, case_names = api_outputs(sap_model.LoadCases.GetNameList(), "LoadCases.GetNameList")
+    _, combo_names = api_outputs(sap_model.RespCombo.GetNameList(), "RespCombo.GetNameList")
+    is_case, is_combo = name in case_names, name in combo_names
+    if is_case == is_combo:
+        raise ValueError(f"Expected one load case or combination named {name!r}.")
+
+    setup = sap_model.Results.Setup
+    getter = setup.GetCaseSelectedForOutput if is_case else setup.GetComboSelectedForOutput
+    setter = setup.SetCaseSelectedForOutput if is_case else setup.SetComboSelectedForOutput
+    (selected,) = api_outputs(getter(name), "Results.Setup.GetSelectedForOutput")
+    added = not bool(selected)
+    if added:
+        check_ret(setter(name, True), "Results.Setup.SetSelectedForOutput")
+    try:
+        yield
+    finally:
+        if added:
+            check_ret(setter(name, False), "Results.Setup.SetSelectedForOutput")
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -195,6 +227,13 @@ ITEM_TYPE = {
     "Object":         0,
     "Group":          1,
     "SelectedObjects": 2,
+}
+
+ITEM_TYPE_ELM = {
+    "Object":         0,
+    "Element":        1,
+    "Group":          2,
+    "SelectedObjects": 3,
 }
 
 

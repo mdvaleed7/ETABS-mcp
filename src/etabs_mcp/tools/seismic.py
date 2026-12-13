@@ -1,5 +1,5 @@
 """
-Seismic analysis tools — modal, response spectrum, story drift, story forces.
+Seismic analysis tools — modal, response spectrum, and story drift.
 
 Covers IS 1893:2016, ASCE 7-22, and EC8 workflows.
 
@@ -8,7 +8,6 @@ Tools:
   - etabs_define_response_spectrum   Define IS 1893 / ASCE 7 / EC8 response spectrum case
   - etabs_get_modal_results          Periods, frequencies, mass participation per mode
   - etabs_get_story_drifts           IS 1893 Cl. 7.11.1 / ASCE 7 Sec 12.8 drift check
-  - etabs_get_story_forces           Base shear and storey shear distribution
   - etabs_set_is1893_seismic_params  IS 1893:2016 auto-seismic parameters (Zone, I, R, soil)
   - etabs_check_is1893_drift         Compute and compare storey drift ratios against code limit
 """
@@ -16,12 +15,13 @@ Tools:
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import check_ret, error_response, success_response, to_python_list
+from etabs_mcp.helpers import api_outputs, check_ret, error_response, selected_result_case, success_response, to_python_list
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -213,38 +213,37 @@ def register(mcp: FastMCP) -> None:
             ret = sm.LoadCases.ResponseSpectrum.SetEccentricity(case_name, ecc_ratio)
             _check_tuple(ret, "LoadCases.ResponseSpectrum.SetEccentricity")
 
-            # Load data: build lists for each active direction
-            # ETABS API: SetLoads(Name, Number, LoadType[], [U1/U2/U3/R1/R2/R3], FuncName[], ScaleFactor[], Phase[], CSys[], Ang[])
-            load_types: list[int] = []
+            # Load data: SetLoads expects direction names, functions, factors, systems, and angles.
+            load_names: list[str] = []
             func_names: list[str] = []
             scale_factors: list[float] = []
             angles: list[float] = []
 
-            # Direction integers: U1=1, U2=2, U3=3
             if direction_x:
-                load_types.append(1)  # U1 = X translation
+                load_names.append("U1")
                 func_names.append(func_name_x)
                 scale_factors.append(scale_x)
                 angles.append(0.0)
             if direction_y:
-                load_types.append(2)  # U2 = Y translation
+                load_names.append("U2")
                 func_names.append(func_name_y)
                 scale_factors.append(scale_y)
                 angles.append(90.0)
             if direction_z and func_name_z:
-                load_types.append(3)  # U3 = Z translation
+                load_names.append("U3")
                 func_names.append(func_name_z)
                 scale_factors.append(scale_z)
                 angles.append(0.0)
 
-            n = len(load_types)
-            phases = [0.0] * n
+            n = len(load_names)
             csys = ["Global"] * n
 
-            ret = sm.LoadCases.ResponseSpectrum.SetLoads(
-                case_name, n, load_types, func_names, scale_factors, phases, csys, angles
+            api_outputs(
+                sm.LoadCases.ResponseSpectrum.SetLoads(
+                    case_name, n, load_names, func_names, scale_factors, csys, angles
+                ),
+                "LoadCases.ResponseSpectrum.SetLoads",
             )
-            _check_tuple(ret, "LoadCases.ResponseSpectrum.SetLoads")
 
             return success_response(
                 {
@@ -307,37 +306,16 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            # Ensure modal case is selected for output
-            ret = sm.Results.Setup.DeselectAllCasesAndCombosForOutput()
-            _check_tuple(ret, "Results.Setup.DeselectAllCasesAndCombosForOutput")
-            ret = sm.Results.Setup.SetCaseSelectedForOutput(modal_case)
-            _check_tuple(ret, "Results.Setup.SetCaseSelectedForOutput")
-
-            # ModalParticipatingMassRatios returns:
-            # Ret, NumberResults, LoadCase, StepType, StepNum,
-            # Period, UX, UY, UZ, SumUX, SumUY, SumUZ, RX, RY, RZ, SumRX, SumRY, SumRZ
-            ret = sm.Results.ModalParticipatingMassRatios(
-                0, [], [], [], [], [], [], [], [], [], [], [], [], [], []
-            )
-
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response(
-                    "Failed to retrieve modal mass ratios. "
-                    "Ensure modal analysis has been run and results are available.",
-                    suggestion="Run etabs_run_analysis first, then retry.",
+            with selected_result_case(sm, modal_case):
+                (n, _, _, _, periods, ux, uy, uz, sum_ux, sum_uy, sum_uz,
+                 rx, ry, rz, _, _, _) = api_outputs(
+                    sm.Results.ModalParticipatingMassRatios(),
+                    "Results.ModalParticipatingMassRatios",
                 )
-
-            n = ret[1]
-            periods  = to_python_list(ret[5])
-            ux       = to_python_list(ret[6])
-            uy       = to_python_list(ret[7])
-            uz       = to_python_list(ret[8])
-            sum_ux   = to_python_list(ret[9])
-            sum_uy   = to_python_list(ret[10])
-            sum_uz   = to_python_list(ret[11])
-            rx       = to_python_list(ret[12])
-            ry       = to_python_list(ret[13])
-            rz       = to_python_list(ret[14])
+            periods, ux, uy, uz, sum_ux, sum_uy, sum_uz, rx, ry, rz = map(
+                to_python_list,
+                (periods, ux, uy, uz, sum_ux, sum_uy, sum_uz, rx, ry, rz),
+            )
 
             modes = []
             for i in range(n):
@@ -420,34 +398,15 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            # Select only the requested case if specified
-            if case_or_combo:
-                ret = sm.Results.Setup.DeselectAllCasesAndCombosForOutput()
-                _check_tuple(ret, "Results.Setup.DeselectAllCasesAndCombosForOutput")
-                # Try as load case first
-                sm.Results.Setup.SetCaseSelectedForOutput(case_or_combo)
-                # Also try as combo
-                sm.Results.Setup.SetComboSelectedForOutput(case_or_combo)
-
-            # Results.StoryDrifts returns:
-            # Ret, NumberResults, Story[], LoadCase[], StepType[], StepNum[],
-            # Direction[], Drift[], Label[], X[], Y[], Z[]
-            ret = sm.Results.StoryDrifts(
-                0, [], [], [], [], [], [], [], [], [], []
-            )
-
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response(
-                    "Failed to retrieve story drifts. "
-                    "Ensure analysis has been run and the model is locked with results.",
-                    suggestion="Call etabs_run_analysis first, then etabs_setup_results, then retry.",
+            selection = selected_result_case(sm, case_or_combo) if case_or_combo else nullcontext()
+            with selection:
+                (n, stories, cases, _, _, dirs, drifts, _, _, _, _) = api_outputs(
+                    sm.Results.StoryDrifts(), "Results.StoryDrifts"
                 )
-
-            n        = ret[1]
-            stories  = to_python_list(ret[2])
-            cases    = to_python_list(ret[3])
-            dirs     = to_python_list(ret[6])
-            drifts   = to_python_list(ret[7])
+            stories = to_python_list(stories)
+            cases = to_python_list(cases)
+            dirs = to_python_list(dirs)
+            drifts = to_python_list(drifts)
 
             IS1893_LIMIT = 0.004  # h/250
 
@@ -493,87 +452,7 @@ def register(mcp: FastMCP) -> None:
         except Exception as exc:
             return error_response(str(exc))
 
-    # ─── 5. Story Forces ─────────────────────────────────────────────────────
-
-    @mcp.tool(
-        annotations={
-            "readOnlyHint": True,
-            "destructiveHint": False,
-            "idempotentHint": True,
-            "openWorldHint": False,
-        },
-    )
-    def etabs_get_story_forces(case_or_combo: str = "") -> str:
-        """Get storey forces (shear, overturning moment, axial) for each floor.
-
-        Used to verify base shear distribution meets IS 1893:2016 Cl. 7.6.3
-        (parabolic distribution of seismic forces with height).
-
-        Args:
-            case_or_combo: Load case or combo name. Empty = use currently selected.
-
-        Returns:
-            JSON array of story forces including:
-              - story, load_case
-              - P (axial), VX, VY (storey shear), MX, MY (overturning moment), MZ
-        """
-        try:
-            conn = get_connection()
-            conn.ensure_connected()
-            sm = conn.sap_model
-
-            if case_or_combo:
-                ret = sm.Results.Setup.DeselectAllCasesAndCombosForOutput()
-                _check_tuple(ret, "Results.Setup.DeselectAllCasesAndCombosForOutput")
-                sm.Results.Setup.SetCaseSelectedForOutput(case_or_combo)
-                sm.Results.Setup.SetComboSelectedForOutput(case_or_combo)
-
-            # Results.StoryForces returns:
-            # Ret, NumberResults, Story[], LoadCase[], StepType[], StepNum[],
-            # Location[], P[], VX[], VY[], T[], MX[], MY[]
-            ret = sm.Results.StoryForces(
-                0, [], [], [], [], [], [], [], [], [], [], []
-            )
-
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response(
-                    "Failed to retrieve story forces. "
-                    "Ensure analysis results are available.",
-                )
-
-            n      = ret[1]
-            stor   = to_python_list(ret[2])
-            cases  = to_python_list(ret[3])
-            locs   = to_python_list(ret[6])
-            P      = to_python_list(ret[7])
-            VX     = to_python_list(ret[8])
-            VY     = to_python_list(ret[9])
-            T      = to_python_list(ret[10])
-            MX     = to_python_list(ret[11])
-            MY     = to_python_list(ret[12])
-
-            forces = []
-            for i in range(n):
-                forces.append({
-                    "story":       stor[i]  if i < len(stor)  else "",
-                    "load_case":   cases[i] if i < len(cases) else "",
-                    "location":    locs[i]  if i < len(locs)  else "",
-                    "P":           round(P[i],  2) if i < len(P)  else 0.0,
-                    "VX":          round(VX[i], 2) if i < len(VX) else 0.0,
-                    "VY":          round(VY[i], 2) if i < len(VY) else 0.0,
-                    "T":           round(T[i],  2) if i < len(T)  else 0.0,
-                    "MX":          round(MX[i], 2) if i < len(MX) else 0.0,
-                    "MY":          round(MY[i], 2) if i < len(MY) else 0.0,
-                })
-
-            return success_response(
-                forces,
-                message=f"Retrieved {n} storey force records.",
-            )
-        except Exception as exc:
-            return error_response(str(exc))
-
-    # ─── 6. IS 1893 Auto-Seismic Parameters ─────────────────────────────────
+    # ─── 5. IS 1893 Auto-Seismic Parameters ─────────────────────────────────
 
     @mcp.tool(
         annotations={
@@ -709,7 +588,7 @@ def register(mcp: FastMCP) -> None:
         except Exception as exc:
             return error_response(str(exc))
 
-    # ─── 7. IS 1893 Drift Report ─────────────────────────────────────────────
+    # ─── 6. IS 1893 Drift Report ─────────────────────────────────────────────
 
     @mcp.tool(
         annotations={
@@ -753,20 +632,17 @@ def register(mcp: FastMCP) -> None:
             all_records: list[dict] = []
 
             for direction, case_name in [("X", rsa_case_x), ("Y", rsa_case_y)]:
-                ret = sm.Results.Setup.DeselectAllCasesAndCombosForOutput()
-                _check_tuple(ret, "Results.Setup.DeselectAllCasesAndCombosForOutput")
-                sm.Results.Setup.SetCaseSelectedForOutput(case_name)
-                sm.Results.Setup.SetComboSelectedForOutput(case_name)
-
-                ret = sm.Results.StoryDrifts(0, [], [], [], [], [], [], [], [], [], [])
-                if not isinstance(ret, tuple) or ret[0] != 0:
+                try:
+                    with selected_result_case(sm, case_name):
+                        (n, stor, cases, _, _, dirs, drifts, _, _, _, _) = api_outputs(
+                            sm.Results.StoryDrifts(), "Results.StoryDrifts"
+                        )
+                except Exception:
                     continue
-
-                n     = ret[1]
-                stor  = to_python_list(ret[2])
-                cases = to_python_list(ret[3])
-                dirs  = to_python_list(ret[6])
-                drifts = to_python_list(ret[7])
+                stor = to_python_list(stor)
+                cases = to_python_list(cases)
+                dirs = to_python_list(dirs)
+                drifts = to_python_list(drifts)
 
                 for i in range(n):
                     story_name = stor[i] if i < len(stor) else ""

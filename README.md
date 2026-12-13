@@ -149,7 +149,7 @@ The server exposes **69 tools** grouped by domain:
 
 ### 🆕 Seismic Module — IS 1893:2016 / ASCE 7 / EC8
 
-The new `seismic.py` module adds 7 tools for complete response spectrum workflow:
+The `seismic.py` module provides 6 tools for the response spectrum workflow:
 
 | Tool | Purpose |
 |---|---|
@@ -157,9 +157,11 @@ The new `seismic.py` module adds 7 tools for complete response spectrum workflow
 | `etabs_define_response_spectrum` | RSA case — CQC/SRSS, eccentricity, scale factors |
 | `etabs_get_modal_results` | Periods, frequencies, mass participation; auto-checks IS 1893 Cl. 7.7.5a 90% mass rule |
 | `etabs_get_story_drifts` | Inter-storey drift ratios with IS 1893 Cl. 7.11.1 h/250 check |
-| `etabs_get_story_forces` | Storey shear and overturning moments per floor |
 | `etabs_set_is1893_seismic_params` | Computes ETABS scale factor from Zone/I/R/soil; step-by-step workflow guide |
 | `etabs_check_is1893_drift` | Full X+Y direction drift compliance report with PASS/FAIL per storey |
+
+Story forces are not exposed by `Results.StoryForces` in the CSI ETABS v1 API;
+inspect available database result tables instead.
 
 **IS 1893:2016 RSA workflow (6 steps):**
 ```

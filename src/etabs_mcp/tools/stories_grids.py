@@ -13,7 +13,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import check_ret, error_response, success_response, to_python_list
+from etabs_mcp.helpers import api_outputs, check_ret, error_response, success_response, to_python_list
 
 
 def register(mcp: FastMCP) -> None:
@@ -33,20 +33,15 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.Story.GetStories_2(
-                0, [], [], [], [], [], [], [], 0, ""
+            (_, num, story_names, elevations, heights, is_master,
+             similar_to, _, _, _) = api_outputs(
+                sm.Story.GetStories_2(), "Story.GetStories_2"
             )
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response("Failed to get stories.")
-
-            num = ret[1]
-            story_names = to_python_list(ret[2])
-            elevations = to_python_list(ret[3])
-            heights = to_python_list(ret[4])
-            is_master = to_python_list(ret[5])
-            similar_to = to_python_list(ret[6])
-            splice = to_python_list(ret[7])
-            splice_height = to_python_list(ret[8])
+            story_names = to_python_list(story_names)
+            elevations = to_python_list(elevations)
+            heights = to_python_list(heights)
+            is_master = to_python_list(is_master)
+            similar_to = to_python_list(similar_to)
 
             stories = []
             for i in range(num):
@@ -125,11 +120,9 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.GridSys.GetNameList(0, [])
-            if isinstance(ret, tuple) and ret[0] == 0:
-                names = to_python_list(ret[2]) if len(ret) > 2 else []
-                return success_response(names, message=f"Found {len(names)} grid system(s).")
-            return success_response([], message="No grid systems found.")
+            _, names = api_outputs(sm.GridSys.GetNameList(), "GridSys.GetNameList")
+            names = to_python_list(names)
+            return success_response(names, message=f"Found {len(names)} grid system(s).")
         except Exception as exc:
             return error_response(str(exc))
 

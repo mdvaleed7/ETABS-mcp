@@ -22,7 +22,7 @@ from typing import Any, Optional
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import check_ret, error_response, success_response
+from etabs_mcp.helpers import api_outputs, check_ret, error_response, success_response
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -101,32 +101,30 @@ def _resolve_frame_names(sm: Any, names: Optional[list[str]], group: str) -> lis
     """Resolve the list of frame names to act on."""
     if names:
         return list(names)
-    if group:
-        ret = sm.FrameObj.GetNameListInGroup(group, 0, [])
-        if isinstance(ret, tuple) and ret[0] == 0 and len(ret) > 2:
-            return list(ret[2])
-        return []
-    # All frames
-    ret = sm.FrameObj.GetNameList(0, [])
-    if isinstance(ret, tuple) and ret[0] == 0 and len(ret) > 2:
-        return list(ret[2])
-    return []
+    _, result = api_outputs(sm.FrameObj.GetNameList(), "FrameObj.GetNameList")
+    all_names = list(result)
+    if not group or group == "All":
+        return all_names
+    # ponytail: scan per-object group assignments; use a database-table lookup if COM round trips become slow.
+    return [
+        name for name in all_names
+        if group in api_outputs(sm.FrameObj.GetGroupAssign(name), "FrameObj.GetGroupAssign")[1]
+    ]
 
 
 def _resolve_area_names(sm: Any, names: Optional[list[str]], group: str) -> list[str]:
     """Resolve the list of area names to act on."""
     if names:
         return list(names)
-    if group:
-        ret = sm.AreaObj.GetNameListInGroup(group, 0, [])
-        if isinstance(ret, tuple) and ret[0] == 0 and len(ret) > 2:
-            return list(ret[2])
-        return []
-    # All areas
-    ret = sm.AreaObj.GetNameList(0, [])
-    if isinstance(ret, tuple) and ret[0] == 0 and len(ret) > 2:
-        return list(ret[2])
-    return []
+    _, result = api_outputs(sm.AreaObj.GetNameList(), "AreaObj.GetNameList")
+    all_names = list(result)
+    if not group or group == "All":
+        return all_names
+    # ponytail: scan per-object group assignments; use a database-table lookup if COM round trips become slow.
+    return [
+        name for name in all_names
+        if group in api_outputs(sm.AreaObj.GetGroupAssign(name), "AreaObj.GetGroupAssign")[1]
+    ]
 
 
 def _apply_frame_mods(sm: Any, names: list[str], mods: list[float]) -> int:

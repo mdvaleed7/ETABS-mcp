@@ -13,7 +13,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import check_ret, error_response, success_response, to_python_list
+from etabs_mcp.helpers import api_outputs, check_ret, error_response, success_response, to_python_list
 
 
 def register(mcp: FastMCP) -> None:
@@ -33,17 +33,14 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.DatabaseTables.GetAllTables(0, [], [], [])
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response("Failed to get available tables.")
-
-            num = ret[1]
-            table_names = to_python_list(ret[3])
+            num, table_keys, table_names, _ = api_outputs(
+                sm.DatabaseTables.GetAvailableTables(), "DatabaseTables.GetAvailableTables"
+            )
+            table_keys = to_python_list(table_keys)
+            table_names = to_python_list(table_names)
             
             # Optionally we could return ret[2] which are the table keys, but names are usually more readable.
             # Some functions need the table key. We'll return both.
-            table_keys = to_python_list(ret[2])
-            
             tables = []
             for i in range(num):
                 tables.append({"name": table_names[i], "key": table_keys[i]})
@@ -73,17 +70,12 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            # GetTableForDisplayArray signature:
-            # TableKey, FieldKeyList, GroupName, TableVersion, FieldsKeysIncluded, NumberRecords, TableData
-            ret = sm.DatabaseTables.GetTableForDisplayArray(
-                table_key, [], group_name, 0, [], 0, []
+            _, _, fields, num_records, data = api_outputs(
+                sm.DatabaseTables.GetTableForDisplayArray(table_key, "", group_name),
+                "DatabaseTables.GetTableForDisplayArray",
             )
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response(f"Failed to get data for table '{table_key}'.")
-
-            fields = to_python_list(ret[4])
-            num_records = ret[5]
-            data = to_python_list(ret[6])
+            fields = to_python_list(fields)
+            data = to_python_list(data)
             
             num_fields = len(fields)
             if num_fields == 0 or num_records == 0:
@@ -166,15 +158,10 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            ret = sm.DatabaseTables.ApplyEditedTables(False, 0, 0, 0, "")
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response("Failed to apply table edits.")
-
-            num_fatal = ret[1]
-            num_error = ret[2]
-            num_warn = ret[3]
-            num_info = ret[4]
-            import_log = ret[5]
+            num_fatal, num_error, num_warn, num_info, import_log = api_outputs(
+                sm.DatabaseTables.ApplyEditedTables(False),
+                "DatabaseTables.ApplyEditedTables",
+            )
 
             msg = "Table edits applied."
             if num_fatal > 0 or num_error > 0:

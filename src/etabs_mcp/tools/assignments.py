@@ -15,7 +15,7 @@ from __future__ import annotations
 from mcp.server.fastmcp import FastMCP
 
 from etabs_mcp.etabs_connection import get_connection
-from etabs_mcp.helpers import ITEM_TYPE, check_ret, error_response, success_response
+from etabs_mcp.helpers import ITEM_TYPE, api_outputs, check_ret, error_response, success_response
 
 
 def register(mcp: FastMCP) -> None:
@@ -99,11 +99,10 @@ def register(mcp: FastMCP) -> None:
             end_values = [0.0] * 6
             it = ITEM_TYPE.get(item_type, 0)
 
-            ret = sm.FrameObj.SetReleases(name, ii, jj, start_values, end_values, it)
-            if isinstance(ret, tuple):
-                check_ret(ret[0], "FrameObj.SetReleases")
-            else:
-                check_ret(ret, "FrameObj.SetReleases")
+            api_outputs(
+                sm.FrameObj.SetReleases(name, ii, jj, start_values, end_values, it),
+                "FrameObj.SetReleases",
+            )
 
             return success_response(
                 {"name": name, "start_release": ii, "end_release": jj},
