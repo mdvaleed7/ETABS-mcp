@@ -57,13 +57,10 @@ async def server_lifespan(server: FastMCP) -> AsyncIterator[dict]:
         logger.warning("Could not auto-connect to ETABS on startup: %s. "
                        "Use etabs_get_status or etabs_new_model to connect later.", exc)
 
-    yield {}
-
-    logger.info("Shutting down ETABS MCP server...")
-    if conn.attached:
-        # We don't save or close ETABS on shutdown because the user might still
-        # be working in the UI. We just disconnect the COM references.
-        conn.disconnect(save=False)
+    try:
+        yield {}
+    finally:
+        conn.detach()
 
 
 # Initialize the FastMCP server.

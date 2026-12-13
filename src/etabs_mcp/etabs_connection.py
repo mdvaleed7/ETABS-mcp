@@ -128,10 +128,14 @@ class ETABSConnection:
         except Exception as exc:
             logger.warning("Error during ETABS disconnect: %s", exc)
         finally:
-            self.etabs_object = None
-            self.sap_model = None
-            self.attached = False
-            logger.info("Disconnected from ETABS.")
+            self.detach()
+
+    def detach(self) -> None:
+        """Release this client's references without saving or exiting ETABS."""
+        self.sap_model = None
+        self.etabs_object = None
+        self.attached = False
+        logger.info("Detached from ETABS.")
 
     def ensure_connected(self) -> None:
         """Raise if not connected to ETABS."""
