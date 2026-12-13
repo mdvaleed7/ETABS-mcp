@@ -7,7 +7,7 @@ Tools:
   - etabs_define_modal_case          Define Eigenvector or Ritz modal analysis case
   - etabs_define_response_spectrum   Define IS 1893 / ASCE 7 / EC8 response spectrum case
   - etabs_get_modal_results          Periods, frequencies, mass participation per mode
-  - etabs_get_story_drifts           IS 1893 Cl. 7.11.1 / ASCE 7 Sec 12.8 drift check
+  - etabs_get_story_drifts           Story drift ratios and optional h/250 screen
   - etabs_get_story_forces           Base shear and storey shear distribution
   - etabs_set_is1893_seismic_params  IS 1893:2016 auto-seismic parameters (Zone, I, R, soil)
   - etabs_check_is1893_drift         Compute and compare storey drift ratios against code limit
@@ -16,6 +16,8 @@ Tools:
 from __future__ import annotations
 
 import json
+import math
+from contextlib import ExitStack
 from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
@@ -53,6 +55,77 @@ IS1893_R_FACTOR: dict[str, float] = {
     "CBF":   4.0,
     "EBF":   5.0,
 }
+
+
+DRIFT_LIMIT = 0.004  # Existing IS 1893:2016 screen; ratios are dimensionless.
+
+
+def _story_drifts(sm, requests: dict[str, str]):
+    """Read ETABS v1 comtypes output (ByRef fields first, status last)."""
+    levels = sm.Story.GetStories_2()
+    check_ret(levels[-1], "Story.GetStories_2")
+    stories = set(levels[2])
+    if (len(levels) != 11 or not stories or len(stories) != levels[1]
+            or len(stories) != len(levels[2]) or not all(stories)):
+        raise ValueError("Missing or ambiguous model stories")
+
+    setup = sm.Results.Setup
+    expected = set()
+    sources = set()
+    current_only = not any(requests.values())
+    with ExitStack() as restore:
+        for source, kind in ((sm.LoadCases, "Case"), (sm.RespCombo, "Combo")):
+            count, names, status = source.GetNameList()
+            check_ret(status, f"{kind}.GetNameList")
+            if count != len(names or ()):
+                raise ValueError(f"Incomplete {kind} list")
+            for name in names or ():
+                axes = {axis for axis, target in requests.items() if not target or name == target}
+                if not axes:
+                    continue
+                if name in sources:
+                    raise ValueError(f"Ambiguous output name: {name}")
+                sources.add(name)
+                selected, status = getattr(setup, f"Get{kind}SelectedForOutput")(name)
+                check_ret(status, f"Get{kind}SelectedForOutput({name})")
+                if not selected:
+                    if current_only:
+                        continue
+                    setter = getattr(setup, f"Set{kind}SelectedForOutput")
+                    check_ret(setter(name, True), f"Select {kind} {name}")
+                    restore.callback(_restore_selection, setter, name)
+                expected.update((story, name, axis) for story in stories for axis in axes)
+        if not expected or set(requests) != {axis for _, _, axis in expected}:
+            raise ValueError(f"Missing requested output: {requests}")
+        n, *columns, status = sm.Results.StoryDrifts()
+        check_ret(status, "Results.StoryDrifts")
+
+    if n <= 0 or len(columns) != 10 or any(len(c) != n for c in columns):
+        raise ValueError("Empty or inconsistent StoryDrifts output")
+    rows = []
+    missing = expected.copy()
+    for story, case, step, number, axis, ratio, *_ in zip(*columns):
+        key = (story, case, axis.upper())
+        if case in sources and key[2] in requests and story not in stories:
+            raise ValueError(f"Unknown story in drift results: {story}")
+        if key not in expected:
+            continue
+        if not math.isfinite(ratio) or not math.isfinite(number):
+            raise ValueError(f"Non-finite drift or step for {key}")
+        missing.discard(key)
+        rows.append({"story": story, "load_case": case, "direction": key[2],
+                     "step_type": step, "step_num": number, "drift_ratio": ratio})
+    if missing:
+        raise ValueError(f"Missing drift results (story, case, direction): {sorted(missing)}")
+    return rows
+
+
+def _restore_selection(setter, name):
+    check_ret(setter(name, False), f"Restore output selection for {name}")
+
+
+def _fraction(ratio):
+    return f"h/{round(1 / ratio)}" if ratio else "∞"
 
 
 def register(mcp: FastMCP) -> None:
@@ -386,7 +459,7 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(
         annotations={
-            "readOnlyHint": True,
+            "readOnlyHint": False,
             "destructiveHint": False,
             "idempotentHint": True,
             "openWorldHint": False,
@@ -397,14 +470,9 @@ def register(mcp: FastMCP) -> None:
         direction: str = "Both",
         check_is1893: bool = True,
     ) -> str:
-        """Get inter-storey drift ratios and check IS 1893:2016 / ASCE 7-22 limits.
+        """Read story drift ratios; optionally screen magnitudes against h/250.
 
-        IS 1893:2016 Cl. 7.11.1: Maximum storey drift under seismic loads
-        (with R = 1.0, i.e. on the Design Basis Earthquake forces) shall not
-        exceed 0.004 × storey height (= h/250).
-
-        ASCE 7-22 Table 12.12-1: Δa / hsx (varies 0.010 to 0.025 by risk category
-        and structure type).
+        The caller must verify the analysis, load basis and applicable standard.
 
         Args:
             case_or_combo: Load case or combo name. Empty string = all selected cases.
@@ -420,59 +488,18 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            # Select only the requested case if specified
-            if case_or_combo:
-                ret = sm.Results.Setup.DeselectAllCasesAndCombosForOutput()
-                _check_tuple(ret, "Results.Setup.DeselectAllCasesAndCombosForOutput")
-                # Try as load case first
-                sm.Results.Setup.SetCaseSelectedForOutput(case_or_combo)
-                # Also try as combo
-                sm.Results.Setup.SetComboSelectedForOutput(case_or_combo)
-
-            # Results.StoryDrifts returns:
-            # Ret, NumberResults, Story[], LoadCase[], StepType[], StepNum[],
-            # Direction[], Drift[], Label[], X[], Y[], Z[]
-            ret = sm.Results.StoryDrifts(
-                0, [], [], [], [], [], [], [], [], [], []
-            )
-
-            if not isinstance(ret, tuple) or ret[0] != 0:
-                return error_response(
-                    "Failed to retrieve story drifts. "
-                    "Ensure analysis has been run and the model is locked with results.",
-                    suggestion="Call etabs_run_analysis first, then etabs_setup_results, then retry.",
-                )
-
-            n        = ret[1]
-            stories  = to_python_list(ret[2])
-            cases    = to_python_list(ret[3])
-            dirs     = to_python_list(ret[6])
-            drifts   = to_python_list(ret[7])
-
-            IS1893_LIMIT = 0.004  # h/250
-
-            results: list[dict] = []
-            for i in range(n):
-                d = dirs[i] if i < len(dirs) else ""
-                if direction.upper() not in ("BOTH", "ALL") and d.upper() != direction.upper():
-                    continue
-
-                drift_val = drifts[i] if i < len(drifts) else 0.0
-                exceeded = drift_val > IS1893_LIMIT if check_is1893 else None
-
-                results.append({
-                    "story":     stories[i] if i < len(stories) else "",
-                    "load_case": cases[i]   if i < len(cases)   else "",
-                    "direction": d,
-                    "drift_ratio": round(drift_val, 5),
-                    "drift_h_fraction": f"h/{int(round(1.0 / drift_val)):d}" if drift_val > 0 else "0",
-                    "is1893_limit": IS1893_LIMIT if check_is1893 else None,
-                    "is1893_check": (
-                        "FAIL ⚠" if exceeded
-                        else "PASS ✓" if exceeded is not None
-                        else "N/A"
-                    ),
-                })
+            if case_or_combo and not case_or_combo.strip():
+                raise ValueError("Load name cannot be whitespace")
+            axes = direction.upper()
+            if axes not in ("X", "Y", "ALL", "BOTH"):
+                raise ValueError("direction must be X, Y or Both")
+            requests = {axis: case_or_combo for axis in ("XY" if len(axes) > 1 else axes)}
+            results = _story_drifts(sm, requests)
+            for row in results:
+                ratio = abs(row["drift_ratio"])
+                row["drift_h_fraction"] = _fraction(ratio)
+                row["is1893_limit"] = DRIFT_LIMIT if check_is1893 else None
+                row["is1893_check"] = ("FAIL ⚠" if ratio > DRIFT_LIMIT else "PASS ✓") if check_is1893 else "N/A"
 
             failed = [r for r in results if r.get("is1893_check", "").startswith("FAIL")]
 
@@ -481,14 +508,12 @@ def register(mcp: FastMCP) -> None:
                     "drifts": results,
                     "summary": {
                         "total_records": len(results),
-                        "is1893_failures": len(failed),
-                        "is1893_limit": IS1893_LIMIT,
-                        "clause": "IS 1893:2016 Cl. 7.11.1 — drift <= 0.004h",
+                        "is1893_failures": len(failed) if check_is1893 else None,
+                        "is1893_limit": DRIFT_LIMIT if check_is1893 else None,
                         "failed_stories": [f["story"] + " " + f["direction"] for f in failed],
                     },
                 },
-                message=f"Retrieved {len(results)} drift records. "
-                        f"IS 1893 failures: {len(failed)}.",
+                message=f"Retrieved {len(results)} drift records.",
             )
         except Exception as exc:
             return error_response(str(exc))
@@ -713,7 +738,7 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(
         annotations={
-            "readOnlyHint": True,
+            "readOnlyHint": False,
             "destructiveHint": False,
             "idempotentHint": True,
             "openWorldHint": False,
@@ -724,15 +749,9 @@ def register(mcp: FastMCP) -> None:
         rsa_case_y: str,
         story_heights_m: Optional[dict[str, float]] = None,
     ) -> str:
-        """Run IS 1893:2016 Cl. 7.11.1 inter-storey drift compliance check.
+        """Screen drift magnitudes against 0.004h, not overall code compliance.
 
-        Retrieves drifts for both seismic directions and classifies each storey
-        as PASS/FAIL against the 0.004h limit (= h/250).
-
-        IS 1893:2016 Cl. 7.11.1:
-          The storey drift in any storey due to the minimum specified design
-          lateral force, with partial load factor of 1.0, shall not exceed
-          0.004 times the storey height (h/250).
+        Confirm the load basis, scale factors and analysis independently.
 
         Args:
             rsa_case_x:        RSA load case name for X seismic (e.g. "EQX").
@@ -748,78 +767,38 @@ def register(mcp: FastMCP) -> None:
             conn.ensure_connected()
             sm = conn.sap_model
 
-            IS1893_LIMIT = 0.004  # h/250
+            if not rsa_case_x.strip() or not rsa_case_y.strip():
+                raise ValueError("Both load names are required")
+            records = _story_drifts(sm, {"X": rsa_case_x, "Y": rsa_case_y})
+            for row in records:
+                height = (story_heights_m or {}).get(row["story"])
+                if height is not None and (not math.isfinite(height) or height <= 0):
+                    raise ValueError("Storey heights must be positive finite metres")
+                ratio = abs(row["drift_ratio"])
+                row.update(
+                    drift_h_over=_fraction(ratio),
+                    abs_drift_mm=ratio * height * 1000 if height else None,
+                    is1893_limit=DRIFT_LIMIT,
+                    check="FAIL ⚠" if ratio > DRIFT_LIMIT else "PASS ✓",
+                    excess_pct=max(0, (ratio / DRIFT_LIMIT - 1) * 100),
+                )
 
-            all_records: list[dict] = []
-
-            for direction, case_name in [("X", rsa_case_x), ("Y", rsa_case_y)]:
-                ret = sm.Results.Setup.DeselectAllCasesAndCombosForOutput()
-                _check_tuple(ret, "Results.Setup.DeselectAllCasesAndCombosForOutput")
-                sm.Results.Setup.SetCaseSelectedForOutput(case_name)
-                sm.Results.Setup.SetComboSelectedForOutput(case_name)
-
-                ret = sm.Results.StoryDrifts(0, [], [], [], [], [], [], [], [], [], [])
-                if not isinstance(ret, tuple) or ret[0] != 0:
-                    continue
-
-                n     = ret[1]
-                stor  = to_python_list(ret[2])
-                cases = to_python_list(ret[3])
-                dirs  = to_python_list(ret[6])
-                drifts = to_python_list(ret[7])
-
-                for i in range(n):
-                    story_name = stor[i] if i < len(stor) else ""
-                    drift_val  = drifts[i] if i < len(drifts) else 0.0
-                    dir_val    = dirs[i] if i < len(dirs) else ""
-
-                    # Only keep the drift in the loading direction
-                    if direction not in dir_val.upper():
-                        continue
-
-                    h_m = (story_heights_m or {}).get(story_name, None)
-                    abs_drift_mm = round(drift_val * h_m * 1000, 1) if h_m else None
-
-                    all_records.append({
-                        "story":      story_name,
-                        "direction":  direction,
-                        "load_case":  case_name,
-                        "drift_ratio": round(drift_val, 6),
-                        "drift_h_over": f"h/{int(round(1.0/drift_val)):d}" if drift_val > 0 else "∞",
-                        "abs_drift_mm": abs_drift_mm,
-                        "is1893_limit": IS1893_LIMIT,
-                        "check": "FAIL ⚠" if drift_val > IS1893_LIMIT else "PASS ✓",
-                        "excess_pct": (
-                            round((drift_val / IS1893_LIMIT - 1.0) * 100, 1)
-                            if drift_val > IS1893_LIMIT else 0.0
-                        ),
-                    })
-
-            failed = [r for r in all_records if r["check"].startswith("FAIL")]
-            max_drift = max((r["drift_ratio"] for r in all_records), default=0.0)
-
-            return success_response(
-                {
-                    "records": all_records,
-                    "summary": {
-                        "total_checks": len(all_records),
-                        "failures": len(failed),
-                        "max_drift_ratio": round(max_drift, 6),
-                        "max_drift_h_over": f"h/{int(round(1.0/max_drift)):d}" if max_drift > 0 else "∞",
-                        "is1893_limit": IS1893_LIMIT,
-                        "is1893_clause": "IS 1893:2016 Cl. 7.11.1",
-                        "failed_storeys": [
-                            f"{r['story']} ({r['direction']}) — {r['drift_h_over']}"
-                            for r in failed
-                        ],
-                        "overall": "COMPLIANT ✓" if not failed else f"NON-COMPLIANT ⚠ ({len(failed)} failures)",
-                    },
+            failed = [r for r in records if r["check"].startswith("FAIL")]
+            maximum = max(abs(r["drift_ratio"]) for r in records)
+            return success_response({
+                "records": records,
+                "summary": {
+                    "total_checks": len(records),
+                    "failures": len(failed),
+                    "max_drift_ratio": maximum,
+                    "max_drift_h_over": _fraction(maximum),
+                    "is1893_limit": DRIFT_LIMIT,
+                    "is1893_clause": "IS 1893:2016 Cl. 7.11.1",
+                    "failed_storeys": [f"{r['story']} ({r['direction']})" for r in failed],
+                    "overall": "FAIL" if failed else "PASS",
+                    "scope": "Drift ratio only; load basis and code applicability not verified.",
                 },
-                message=(
-                    f"IS 1893 drift check complete. "
-                    f"{'All storeys comply.' if not failed else f'{len(failed)} storey(s) exceed h/250.'}"
-                ),
-            )
+            })
         except Exception as exc:
             return error_response(str(exc))
 
