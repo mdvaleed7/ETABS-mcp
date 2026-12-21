@@ -1,0 +1,387 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace EtabsMcp.Server;
+
+public enum McpConfigFormat { JsonMcpServers, CodexToml }
+
+public sealed record McpClientTarget(
+    string Id,
+    string DisplayName,
+    string ConfigPath,
+    McpConfigFormat Format);
+
+public sealed record InstallOperationResult(
+    McpClientTarget Target,
+    bool Success,
+    string Action,
+    string? BackupPath,
+    string? Error = null);
+
+public sealed record McpInstallerProfile(
+    string ServerKey,
+    string DisplayTitle,
+    string ProductDisplayName,
+    string InstallFolderName,
+    string ExecutableBaseName,
+    string ExpectedServerInfoName,
+    string ExpectedProbeToolName)
+{
+    public static readonly McpInstallerProfile Etabs = new(
+        ServerKey: "etabs",
+        DisplayTitle: "ETABS-MCP (.NET 8) — Native C# CSI ETABS MCP Server & Installer",
+        ProductDisplayName: "CSI ETABS (v22/v23/v24)",
+        InstallFolderName: "ETABS-MCP",
+        ExecutableBaseName: "etabs-mcp",
+        ExpectedServerInfoName: "etabs-mcp-dotnet",
+        ExpectedProbeToolName: "etabs_check_is1893_drift");
+
+    public static readonly McpInstallerProfile Safe = new(
+        ServerKey: "csi-safe",
+        DisplayTitle: "SAFE-MCP (.NET 8) — Native C# CSI SAFE Slab & Foundation MCP Server & Installer",
+        ProductDisplayName: "CSI SAFE (v20–v24)",
+        InstallFolderName: "CSI-SAFE-MCP",
+        ExecutableBaseName: "safe-mcp",
+        ExpectedServerInfoName: "csi-safe-mcp-dotnet",
+        ExpectedProbeToolName: "safe_check_punching_shear");
+}
+
+/// <summary>
+/// Safe, idempotent, backup-first installer/configurator that installs etabs-mcp.exe or safe-mcp.exe
+/// into %LOCALAPPDATA% and registers it in Claude Desktop, Claude Code, OpenAI Codex CLI, Gemini CLI,
+/// Google Antigravity, and Cursor without clobbering existing MCP servers.
+/// </summary>
+public static class McpClientInstaller
+{
+    public const string ServerKey = "etabs";
+    public const string SafeServerKey = "csi-safe";
+
+    public static string GetDefaultInstallPath() => GetDefaultInstallPath(McpInstallerProfile.Etabs);
+
+    public static string GetDefaultInstallPath(McpInstallerProfile profile)
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(localAppData))
+            localAppData = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string exeName = OperatingSystem.IsWindows() ? profile.ExecutableBaseName + ".exe" : profile.ExecutableBaseName;
+        return Path.Combine(localAppData, profile.InstallFolderName, exeName);
+    }
+
+    public static IReadOnlyList<McpClientTarget> GetDefaultTargets()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (string.IsNullOrWhiteSpace(appData)) appData = Path.Combine(home, "AppData", "Roaming");
+
+        return new[]
+        {
+            new McpClientTarget("claude",      "Claude Desktop",     Path.Combine(appData, "Claude", "claude_desktop_config.json"), McpConfigFormat.JsonMcpServers),
+            new McpClientTarget("claudecode",  "Claude Code CLI",    Path.Combine(home, ".claude.json"),                            McpConfigFormat.JsonMcpServers),
+            new McpClientTarget("codex",       "OpenAI Codex CLI",   Path.Combine(home, ".codex", "config.toml"),                   McpConfigFormat.CodexToml),
+            new McpClientTarget("gemini",      "Gemini CLI",         Path.Combine(home, ".gemini", "settings.json"),                McpConfigFormat.JsonMcpServers),
+            new McpClientTarget("antigravity", "Google Antigravity", Path.Combine(home, ".gemini", "antigravity", "mcp_config.json"), McpConfigFormat.JsonMcpServers),
+            new McpClientTarget("cursor",      "Cursor IDE",         Path.Combine(home, ".cursor", "mcp.json"),                     McpConfigFormat.JsonMcpServers),
+        };
+    }
+
+    public static string InstallBinary(string sourceExecutablePath, string? destinationPath = null)
+    {
+        string src = Path.GetFullPath(sourceExecutablePath);
+        string dst = Path.GetFullPath(destinationPath ?? GetDefaultInstallPath());
+        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+
+        if (!string.Equals(src, dst, StringComparison.OrdinalIgnoreCase))
+            File.Copy(src, dst, overwrite: true);
+
+        return dst;
+    }
+
+    public static InstallOperationResult ConfigureClient(McpClientTarget target, string executablePath, string serverKey = ServerKey)
+    {
+        try
+        {
+            string fullExe = Path.GetFullPath(executablePath);
+            string? dir = Path.GetDirectoryName(target.ConfigPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+            string? backupPath = null;
+            string existing = "";
+            bool existed = File.Exists(target.ConfigPath);
+            if (existed)
+            {
+                existing = File.ReadAllText(target.ConfigPath, Encoding.UTF8);
+                backupPath = target.ConfigPath + $".bak.{DateTime.Now:yyyyMMdd_HHmmss}";
+                File.Copy(target.ConfigPath, backupPath, overwrite: true);
+            }
+
+            string updated = target.Format switch
+            {
+                McpConfigFormat.JsonMcpServers => UpsertJsonMcpServer(existing, serverKey, fullExe),
+                McpConfigFormat.CodexToml => UpsertCodexTomlServer(existing, serverKey, fullExe),
+                _ => throw new NotSupportedException($"Unsupported config format: {target.Format}")
+            };
+
+            File.WriteAllText(target.ConfigPath, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            return new InstallOperationResult(target, true, existed ? "Updated" : "Created", backupPath);
+        }
+        catch (Exception ex)
+        {
+            return new InstallOperationResult(target, false, "Failed", null, ex.Message);
+        }
+    }
+
+    public static InstallOperationResult RemoveClient(McpClientTarget target, string serverKey = ServerKey)
+    {
+        try
+        {
+            if (!File.Exists(target.ConfigPath))
+                return new InstallOperationResult(target, true, "Not present", null);
+
+            string existing = File.ReadAllText(target.ConfigPath, Encoding.UTF8);
+            string backupPath = target.ConfigPath + $".bak.{DateTime.Now:yyyyMMdd_HHmmss}";
+            File.Copy(target.ConfigPath, backupPath, overwrite: true);
+
+            string updated = target.Format switch
+            {
+                McpConfigFormat.JsonMcpServers => RemoveJsonMcpServer(existing, serverKey),
+                McpConfigFormat.CodexToml => RemoveCodexTomlServer(existing, serverKey),
+                _ => existing
+            };
+
+            File.WriteAllText(target.ConfigPath, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            return new InstallOperationResult(target, true, "Removed", backupPath);
+        }
+        catch (Exception ex)
+        {
+            return new InstallOperationResult(target, false, "Failed", null, ex.Message);
+        }
+    }
+
+    public static string UpsertJsonMcpServer(string existingJson, string serverKey, string executablePath)
+    {
+        JsonObject root;
+        if (string.IsNullOrWhiteSpace(existingJson))
+        {
+            root = new JsonObject();
+        }
+        else
+        {
+            var parsed = JsonNode.Parse(existingJson, documentOptions: new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+            root = parsed as JsonObject ?? throw new InvalidOperationException("Existing JSON config root is not a JSON object.");
+        }
+
+        if (root["mcpServers"] is not JsonObject servers)
+        {
+            servers = new JsonObject();
+            root["mcpServers"] = servers;
+        }
+
+        servers[serverKey] = new JsonObject
+        {
+            ["command"] = executablePath,
+            ["args"] = new JsonArray()
+        };
+
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine;
+    }
+
+    public static string RemoveJsonMcpServer(string existingJson, string serverKey)
+    {
+        if (string.IsNullOrWhiteSpace(existingJson)) return existingJson;
+        var parsed = JsonNode.Parse(existingJson, documentOptions: new JsonDocumentOptions
+        {
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true
+        });
+        if (parsed is JsonObject root && root["mcpServers"] is JsonObject servers)
+        {
+            servers.Remove(serverKey);
+            return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine;
+        }
+        return existingJson;
+    }
+
+    public static string UpsertCodexTomlServer(string existingToml, string serverKey, string executablePath)
+    {
+        string tomlPath = executablePath.Replace("\\", "\\\\");
+        string sectionBlock =
+            $"[mcp_servers.{serverKey}]\n" +
+            $"command = \"{tomlPath}\"\n" +
+            $"args = []\n";
+
+        string cleaned = RemoveCodexTomlServer(existingToml, serverKey).TrimEnd();
+        if (string.IsNullOrEmpty(cleaned))
+            return sectionBlock;
+        return cleaned + "\n\n" + sectionBlock;
+    }
+
+    public static string RemoveCodexTomlServer(string existingToml, string serverKey)
+    {
+        if (string.IsNullOrWhiteSpace(existingToml)) return "";
+        string pattern = $@"(?ms)^\[mcp_servers\.{Regex.Escape(serverKey)}\]\r?\n(?:(?!^\[).*\r?\n?)*";
+        string stripped = Regex.Replace(existingToml, pattern, "");
+        return Regex.Replace(stripped, @"(\r?\n){3,}", "\n\n").TrimEnd() + (string.IsNullOrWhiteSpace(stripped) ? "" : "\n");
+    }
+
+    public static bool IsConfigured(McpClientTarget target, string serverKey = ServerKey)
+    {
+        if (!File.Exists(target.ConfigPath)) return false;
+        try
+        {
+            string text = File.ReadAllText(target.ConfigPath, Encoding.UTF8);
+            if (target.Format == McpConfigFormat.CodexToml)
+                return Regex.IsMatch(text, $@"(?m)^\[mcp_servers\.{Regex.Escape(serverKey)}\]");
+            var node = JsonNode.Parse(text, documentOptions: new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true
+            });
+            return node is JsonObject obj && obj["mcpServers"] is JsonObject s && s.ContainsKey(serverKey);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static int RunInteractiveWizard(string[] args, McpInstallerProfile? profile = null)
+    {
+        var p = profile ?? McpInstallerProfile.Etabs;
+        Console.WriteLine("=========================================================================");
+        Console.WriteLine($"  {p.DisplayTitle}");
+        Console.WriteLine("=========================================================================");
+        Console.WriteLine($"  Zero Python required | Safe COM Detach (never closes {p.ProductDisplayName})");
+        Console.WriteLine();
+
+        var allTargets = GetDefaultTargets();
+        bool statusOnly = args.Contains("--status", StringComparer.OrdinalIgnoreCase);
+        bool uninstall = args.Contains("--uninstall", StringComparer.OrdinalIgnoreCase);
+        bool installAll = args.Contains("--all", StringComparer.OrdinalIgnoreCase);
+        string? explicitClients = null;
+        for (int i = 0; i < args.Length - 1; i++)
+            if (args[i].Equals("--clients", StringComparison.OrdinalIgnoreCase)) explicitClients = args[i + 1];
+
+        string installPath = GetDefaultInstallPath(p);
+        Console.WriteLine($"Server key   : {p.ServerKey}");
+        Console.WriteLine($"Install path : {installPath} ({(File.Exists(installPath) ? "Installed" : "Not installed yet")})");
+        Console.WriteLine();
+        Console.WriteLine("Detected AI MCP Clients:");
+        for (int i = 0; i < allTargets.Count; i++)
+        {
+            var t = allTargets[i];
+            bool exists = File.Exists(t.ConfigPath);
+            bool hasKey = IsConfigured(t, p.ServerKey);
+            Console.WriteLine($"  [{i + 1}] {t.DisplayName,-20} | Config: {(exists ? "Found   " : "New     ")} | {p.ServerKey}: {(hasKey ? "Registered" : "No")}");
+            Console.WriteLine($"      {t.ConfigPath}");
+        }
+        Console.WriteLine();
+
+        if (statusOnly) return 0;
+
+        List<McpClientTarget> selected;
+        if (installAll)
+        {
+            selected = allTargets.ToList();
+        }
+        else if (!string.IsNullOrWhiteSpace(explicitClients))
+        {
+            var ids = explicitClients.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            selected = allTargets.Where(t => ids.Contains(t.Id)).ToList();
+            if (selected.Count == 0)
+            {
+                Console.Error.WriteLine($"No matching clients for '{explicitClients}'. Valid IDs: {string.Join(", ", allTargets.Select(t => t.Id))}");
+                return 1;
+            }
+        }
+        else
+        {
+            Console.Write(uninstall
+                ? $"Enter client numbers to REMOVE '{p.ServerKey}' from (e.g. 1,3 or 'all', or Enter to cancel): "
+                : $"Enter client numbers to CONFIGURE '{p.ServerKey}' (e.g. 1,2,3,4 or 'all' [default: all]): ");
+            string? input = Console.ReadLine()?.Trim();
+            if (uninstall && string.IsNullOrEmpty(input)) return 0;
+            if (string.IsNullOrEmpty(input) || input.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                selected = allTargets.ToList();
+            }
+            else
+            {
+                selected = new List<McpClientTarget>();
+                foreach (string tok in input.Split(',', ' ', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (int.TryParse(tok, out int idx) && idx >= 1 && idx <= allTargets.Count)
+                        selected.Add(allTargets[idx - 1]);
+                }
+            }
+        }
+
+        if (uninstall)
+        {
+            foreach (var t in selected)
+            {
+                var r = RemoveClient(t, p.ServerKey);
+                Console.WriteLine($"  {t.DisplayName,-20}: {r.Action}{(r.Error is not null ? $" ({r.Error})" : "")}");
+            }
+            Console.WriteLine("\nUninstall complete. Restart your AI clients to apply changes.");
+            return 0;
+        }
+
+        string? currentExe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe))
+        {
+            Console.Error.WriteLine("Could not locate current executable path for installation.");
+            return 1;
+        }
+        string installedExe = InstallBinary(currentExe, installPath);
+        Console.WriteLine($"Installed binary -> {installedExe}");
+
+        bool allOk = true;
+        foreach (var t in selected)
+        {
+            var r = ConfigureClient(t, installedExe, p.ServerKey);
+            allOk &= r.Success;
+            string extra = r.BackupPath is not null ? $" (backup: {Path.GetFileName(r.BackupPath)})" : "";
+            Console.WriteLine($"  {t.DisplayName,-20}: {r.Action}{extra}{(r.Error is not null ? $" ERROR: {r.Error}" : "")}");
+        }
+
+        bool selfCheck = RunProtocolSelfCheck(p);
+        Console.WriteLine($"\nProtocol Self-Check : {(selfCheck ? "PASS (JSON-RPC 2.0 initialize + tools/list OK)" : "FAIL")}");
+        Console.WriteLine($"Next Steps          : 1) Open {p.ProductDisplayName} with your model.");
+        Console.WriteLine("                      2) Restart Claude / Codex / Gemini / Cursor.");
+        Console.WriteLine($"                      3) Ask the AI: \"Check {p.ProductDisplayName} connection status\".");
+
+        if (!Console.IsInputRedirected && !installAll && string.IsNullOrWhiteSpace(explicitClients))
+        {
+            Console.WriteLine("\nPress Enter to exit...");
+            Console.ReadLine();
+        }
+        return allOk && selfCheck ? 0 : 1;
+    }
+
+    private static bool RunProtocolSelfCheck(McpInstallerProfile p)
+    {
+        if (p.ServerKey.Equals(SafeServerKey, StringComparison.OrdinalIgnoreCase))
+        {
+            using var adapter = ComEtabsAdapter.CreateSafe();
+            var server = new SafeMcpStdioServer(new SafeToolHandlers(adapter));
+            string? initResp = server.HandleMessage("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""");
+            string? listResp = server.HandleMessage("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
+            return initResp is not null && initResp.Contains(p.ExpectedServerInfoName) && listResp is not null && listResp.Contains(p.ExpectedProbeToolName);
+        }
+        else
+        {
+            using var adapter = new ComEtabsAdapter();
+            var server = new McpStdioServer(new EtabsToolHandlers(adapter));
+            string? initResp = server.HandleMessage("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""");
+            string? listResp = server.HandleMessage("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
+            return initResp is not null && initResp.Contains(p.ExpectedServerInfoName) && listResp is not null && listResp.Contains(p.ExpectedProbeToolName);
+        }
+    }
+}

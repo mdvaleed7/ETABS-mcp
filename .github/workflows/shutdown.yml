@@ -1,0 +1,17 @@
+name: ETABS-mcp CI
+on:
+  push:
+    branches: ["main", "codex/*", "audit/*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  dotnet:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build and test C# (.NET 8) ETABS & CSI SAFE MCP servers
+        run: dotnet test src-dotnet/EtabsMcp.sln -c Release --nologo

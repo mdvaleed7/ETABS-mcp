@@ -1,0 +1,46 @@
+using System.Text;
+using EtabsMcp.Server;
+
+// Standalone CSI SAFE MCP Server & Installer (safe-mcp.exe)
+// - Double-click / --install: installs to %LOCALAPPDATA%\CSI-SAFE-MCP\safe-mcp.exe
+//   and registers "csi-safe" across Claude Desktop, Claude Code, Codex CLI, Gemini CLI, Antigravity & Cursor.
+// - Piped stdin / --stdio: speaks pure JSON-RPC 2.0 MCP over stdio for CSI SAFE v20-v24 slab & foundation design.
+var profile = McpInstallerProfile.Safe;
+
+bool hasFlag = args.Any(a =>
+    a.Equals("--install", StringComparison.OrdinalIgnoreCase) ||
+    a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase) ||
+    a.Equals("--status", StringComparison.OrdinalIgnoreCase) ||
+    a.Equals("--all", StringComparison.OrdinalIgnoreCase) ||
+    a.Equals("--clients", StringComparison.OrdinalIgnoreCase));
+
+bool forceStdio = args.Any(a => a.Equals("--stdio", StringComparison.OrdinalIgnoreCase));
+bool wantHelp = args.Any(a => a.Equals("--help", StringComparison.OrdinalIgnoreCase) || a.Equals("-h", StringComparison.OrdinalIgnoreCase));
+
+if (wantHelp)
+{
+    Console.WriteLine("safe-mcp (.NET 8) — Native C# CSI SAFE Slab & Foundation MCP Server & Installer");
+    Console.WriteLine("  (no args, piped stdin)   Run CSI SAFE MCP JSON-RPC 2.0 server over stdio");
+    Console.WriteLine("  (double-click / --install) Launch interactive installer for Claude, Codex, Gemini, Antigravity & Cursor");
+    Console.WriteLine("  --install --all          Install binary to %LOCALAPPDATA%\\CSI-SAFE-MCP and register 'csi-safe' in all clients");
+    Console.WriteLine("  --install --clients a,b  Register specific clients (claude,claudecode,codex,gemini,antigravity,cursor)");
+    Console.WriteLine("  --status                 Show current installation and client registration status");
+    Console.WriteLine("  --uninstall [--all]      Remove 'csi-safe' entry from selected client configs (with .bak backups)");
+    return 0;
+}
+
+if (!forceStdio && (hasFlag || (!Console.IsInputRedirected && args.Length == 0)))
+{
+    return McpClientInstaller.RunInteractiveWizard(args, profile);
+}
+
+var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+Console.InputEncoding = utf8NoBom;
+Console.OutputEncoding = utf8NoBom;
+
+using var safeAdapter = ComEtabsAdapter.CreateSafe();
+// Best-effort attach to a running CSI SAFE instance (never spawns a surprise window or calls ApplicationExit).
+safeAdapter.AttachToRunning(out _);
+var server = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter));
+await server.RunAsync(Console.In, Console.Out);
+return 0;

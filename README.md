@@ -1,0 +1,49 @@
+# ETABS & CSI SAFE MCP Servers (Native C# / .NET 8)
+
+Zero-dependency native **C# (.NET 8)** Model Context Protocol (MCP) JSON-RPC 2.0 servers, single-file Windows installers, and **WPF-UI (`lepoco/wpfui` 4.3.0)** native CSI plugin builder tools for **CSI ETABS (v22, v23, v24)** and **CSI SAFE (v20–v24)**.
+
+## Architecture (`src-dotnet/EtabsMcp.sln`)
+
+| Project | Output | Purpose |
+|---|---|---|
+| `src-dotnet/EtabsMcp.Server` | `etabs-mcp.exe` | **77 verified ETABS tools** + shared COM adapter (`ETABSv1.Helper`, `CSI.ETABS.API.ETABSObject`), JSON-RPC 2.0 stdio transport, interactive AI client installer (`--install`), and merged `WPF-UI 4.3.0` CSI plugin builder (`--safe` also supported) |
+| `src-dotnet/SafeMcp.Server` | `safe-mcp.exe` | **61 verified CSI SAFE slab & foundation tools** (`SAFEv1.Helper`, `CSI.SAFE.API.ETABSObject`) + dedicated `"csi-safe"` installer |
+| `src-dotnet/EtabsMcp.Tests` | xUnit suite | **17 xUnit tests** covering ETABS v22–v24, SAFE v20–v24, verified `ETABSv1.dll`/`SAFEv1.dll` enums, IS 1893 drift, soil bearing/punching/deflection/pile checks, session-safe detach, installer merges, and live `WPF-UI 4.3.0` plugin compilation |
+
+## Quick Start (Single-File Windows Installers)
+
+Double-click either `.exe` (or run `--install --all`) to install into `%LOCALAPPDATA%` and safely register `"etabs"` and `"csi-safe"` side-by-side (creating timestamped `.bak` backups) in **Claude Desktop**, **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Google Antigravity**, and **Cursor**:
+
+```powershell
+# Build and run all xUnit tests (0 warnings with TreatWarningsAsErrors=true)
+dotnet test src-dotnet/EtabsMcp.sln -c Release
+
+# Publish standalone self-contained single-file win-x64 executables (separate folders)
+dotnet publish src-dotnet/EtabsMcp.Server/EtabsMcp.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/etabs
+dotnet publish src-dotnet/SafeMcp.Server/SafeMcp.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/safe
+
+# Register both MCP servers across all AI clients
+.\dist\etabs\etabs-mcp.exe --install --all
+.\dist\safe\safe-mcp.exe --install --all
+```
+
+## CSI ETABS Tool Categories (`etabs-mcp.exe` — 77 Tools)
+- **Model & Session Control (7):** `etabs_connect` (v22/v23/v24 attach-first + opt-in version launch, detach-only—never calls `ApplicationExit`), `etabs_get_status`, `etabs_new_model`, `etabs_open_model`, `etabs_save_model`, `etabs_close_model`, `etabs_set_units`
+- **Geometry, Stories & Grids (11):** points, frames, areas, delete (`DeleteSpecialPoint` for points), `SetStories_2`, `SetGridSysCartesian_1`
+- **Properties, Assignments & Stiffness Modifiers (16):** materials, frame/area sections (`eShellType.Membrane = 3`), releases, diaphragms, pier/spandrel labels, ACI 318 / IS 456 / IS 16700 8-element frame & 10-element area stiffness presets
+- **Loads, Analysis & Results (16):** patterns, cases, combos, point/frame/area loads, run analysis, active DOF, displacements, reactions, frame forces, base reactions
+- **Seismic — IS 1893:2016 (7):** modal cases, RSA (`U1`/`U2` at `0°`), 90% modal mass participation check, strict signed `0.004h` story drift verification, story forces, `SF = Z*I*g/(2R)`
+- **Design, Database Tables, Selection & Guarded Raw API (13):** steel/concrete design, interactive table read/stage/apply, selection/groups, `etabs_call_api` (blocks `ApplicationExit`/`ApplicationStart`/`Hide`/`Unhide` and private/dunder traversal)
+- **Native CSI Plugin & WPF-UI 4.3.0 GUI Builder (7):** `etabs_inspect_oapi_dll`, `etabs_inspect_table_schema`, `etabs_wpfui_list_controls`, `etabs_wpfui_get_snippet`, `etabs_scaffold_native_plugin`, `etabs_build_and_verify_plugin`, `etabs_get_plugin_dev_guide`
+
+## CSI SAFE Tool Categories (`safe-mcp.exe` — 61 Tools)
+- **Session & Model Control (7):** `safe_connect` (v20–v24 via `CSI.SAFE.API.ETABSObject` + `SAFEv1.Helper`), `safe_get_status`, `safe_new_model`, `safe_open_model` (`.FDB`), `safe_save_model`, `safe_close_model`, `safe_set_units`
+- **Slabs, Mats, Footings, Soil & Pile Springs (10):** `safe_define_slab_property` (`Slab=0, Drop=1, Ribbed=3, Waffle=4, Mat=5, Footing=6`), `safe_define_soil_subgrade` (`NonlinearOption3`: `CompressionOnly=1` default, `Linear=0`, `TensionOnly=2`), `safe_define_point_spring` (6-DOF pile springs), `safe_define_line_spring`, materials & frame sections
+- **Geometry, Openings, Supports & Cracked Modifiers (11):** slab/mat/footing areas, openings (`AreaObj.SetOpening`), pile/soil assignments, restraints, 10-element cracked slab/mat presets
+- **Loads & Nonlinear Soil Uplift (6):** patterns (incl. `WaterloadPressure`, `Buoyancy`, `Settlement`, `Creep`, `Shrinkage`, `Prestress`), `NonlinearStatic` cases for compression-only soil uplift, combos, area/point/frame loads
+- **Analysis, Slab Design & Foundation Checks (15):** `safe_check_slab_deflection` (`L/divisor` + differential settlement), `safe_check_soil_bearing` (peak pressure vs. allowable SBC + uplift node count), `safe_check_punching_shear` (`D/C <= 1.0` + `N/C` screening), `safe_check_pile_reactions` (compression + tension uplift limits), `safe_get_area_forces`, `safe_run_slab_design`, `safe_get_slab_design_results` (`DesignConcreteSlab.GetSummaryResultsFlexureAndShear`), `safe_get_design_strips`, `safe_get_tendons`
+- **Database Tables, Guarded API & Native WPF-UI Plugin Builder (12):** table read/edit, guarded `safe_call_api`, and the 7 merged `WPF-UI 4.3.0` (`https://github.com/lepoco/wpfui`) CSI SAFE plugin authoring tools
+
+## Prerequisites
+- **Windows x64** with **CSI ETABS (v22–v24)** and/or **CSI SAFE (v20–v24)** installed for live COM automation
+- **.NET 8 SDK** (only needed to build from source; published single-file `.exe` binaries are self-contained)

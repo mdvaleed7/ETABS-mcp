@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.cs linguist-language=C#
+*.csproj linguist-vendored=false
+*.sln linguist-vendored=false
+docs/** linguist-documentation
