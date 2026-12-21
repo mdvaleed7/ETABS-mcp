@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>OptiStruct.Desktop</RootNamespace>
+    <AssemblyName>OptiStruct.Desktop</AssemblyName>
+    <Product>OptiStruct ETABS Desktop</Product>
+    <Version>1.0.0</Version>
+    <Description>Windows 11 Fluent Design (WPF-UI 4.3.0) MVVM Engineering Dashboard for OptiStruct ETABS.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OptiStruct.Core\OptiStruct.Core.csproj" />
+    <ProjectReference Include="..\OptiStruct.Application\OptiStruct.Application.csproj" />
+    <ProjectReference Include="..\OptiStruct.Engineering\OptiStruct.Engineering.csproj" />
+    <ProjectReference Include="..\OptiStruct.Etabs\OptiStruct.Etabs.csproj" />
+  </ItemGroup>
+</Project>

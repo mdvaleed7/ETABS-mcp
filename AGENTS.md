@@ -3,8 +3,14 @@
 Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_DECISIONS.md`](docs/engineering/ENGINEERING_DECISIONS.md), [`VALIDATION.md`](docs/engineering/VALIDATION.md), [`VERIFICATION_MATRIX.md`](docs/engineering/VERIFICATION_MATRIX.md), and [`ROADMAP.md`](docs/engineering/ROADMAP.md) before editing.
 
 ## 1. Repository Role & Architecture
-- **Role:** 100% native **C# (.NET 8)** zero-dependency MCP JSON-RPC 2.0 server suite for **CSI ETABS (v22–v24)** (`etabs-mcp.exe`, 77 tools) and **CSI SAFE (v20–v24)** (`safe-mcp.exe`, 61 tools), with merged **WPF-UI (`lepoco/wpfui` 4.3.0)** native CSI plugin scaffolding and verification tools.
-- **Solution:** `src-dotnet/EtabsMcp.sln` (`EtabsMcp.Server`, `SafeMcp.Server`, `EtabsMcp.Tests`) with `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
+- **Role:** 100% native **C# (.NET 8)** **OptiStruct ETABS** platform (`OptiStruct.ETABS.sln`, 11 projects) integrating:
+  - `OptiStruct.Core`, `OptiStruct.Engineering`, `OptiStruct.Application`, `OptiStruct.Etabs` (shared, UI-independent core/engineering/gateway/audit layers).
+  - `OptiStruct.Desktop` (`net8.0-windows`, `WPF-UI 4.3.0` MVVM dashboard with 15 modules).
+  - `OptiStruct.CsiPlugin` (`net8.0-windows`, x64 native `ETABSv1.cPluginContract` plugin with configurable `EtabsApiPath` and `Private=False`).
+  - `OptiStruct.MCP` (`optistruct-etabs-mcp.exe`, 31 OptiStruct + 77 legacy ETABS = 108 tools, zero WPF dependency).
+  - Legacy `EtabsMcp.Server` (`etabs-mcp.exe`, 77 tools), `SafeMcp.Server` (`safe-mcp.exe`, 61 tools), `EtabsMcp.Tests`, and `OptiStruct.Tests`.
+- **Solutions:** `OptiStruct.ETABS.sln` (master, 11 projects) and `src-dotnet/EtabsMcp.sln` (legacy 3-project subset). All projects enforce `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>`.
+- **Audit & Setup Docs:** See [`AUDIT_REPORT.md`](docs/engineering/AUDIT_REPORT.md) and [`INSTALL_AND_DEV_GUIDE.md`](docs/engineering/INSTALL_AND_DEV_GUIDE.md).
 
 ## 2. Mandatory CSI OAPI Verification Rules
 - **Verify Every Method Against Installed DLLs (`ETABSv1.dll` / `SAFEv1.dll`):** Never invent API methods or port SAP2000-only methods without verifying exact reflection signatures and enum values.

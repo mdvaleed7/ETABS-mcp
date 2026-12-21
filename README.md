@@ -1,8 +1,22 @@
-# ETABS & CSI SAFE MCP Servers (Native C# / .NET 8)
+# OptiStruct ETABS (Native CSI Plugin + WPF-UI Dashboard + Engineering Libraries + MCP)
 
-Zero-dependency native **C# (.NET 8)** Model Context Protocol (MCP) JSON-RPC 2.0 servers, single-file Windows installers, and **WPF-UI (`lepoco/wpfui` 4.3.0)** native CSI plugin builder tools for **CSI ETABS (v22, v23, v24)** and **CSI SAFE (v20–v24)**.
+Zero-dependency native **C# (.NET 8)** platform combining:
+1. **Native CSI ETABS Plugin (`OptiStruct.CsiPlugin`)** implementing verified `ETABSv1.cPluginContract` (x64, `Private=False`, configurable `EtabsApiPath` for ETABS 22.7 / 23 / 24).
+2. **WPF-UI 4.3.0 MVVM Engineering Dashboard (`OptiStruct.Desktop`)** with 15 modular views, Light/Dark themes, and zero API/math logic in code-behind.
+3. **Independent Structural Engineering Libraries (`OptiStruct.Core`, `OptiStruct.Engineering`)** covering RCC, Steel, Foundation, Seismic, Structural QA, and numerical mechanics across strictly isolated **IS/BIS**, **ACI/AISC**, and **Eurocode** standards.
+4. **Verified ETABS API Gateway (`OptiStruct.Etabs`)** with serialized COM transport, return-code validation, centralized SI unit conversion, model-lock guards, dry-run previews, and JSONL audit logging.
+5. **Unified MCP Servers (`OptiStruct.MCP` + preserved `EtabsMcp.Server` & `SafeMcp.Server`)** exposing **31 structured OptiStruct tools + 77 legacy ETABS tools (108 total)** and **61 CSI SAFE tools**, completely independent of WPF.
 
-## Architecture (`src-dotnet/EtabsMcp.sln`)
+See [AUDIT_REPORT.md](docs/engineering/AUDIT_REPORT.md) and [INSTALL_AND_DEV_GUIDE.md](docs/engineering/INSTALL_AND_DEV_GUIDE.md) for the complete Stage 1 defect audit, verified `ETABSv1.dll` signatures, ETABS 22.7/24 installation steps, and Codex MCP configuration.
+
+## Master Solution (`OptiStruct.ETABS.sln` — 11 Projects)
+
+```powershell
+dotnet build OptiStruct.ETABS.sln -c Release --nologo
+dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
+```
+
+## Legacy Single-File MCP Suite (`src-dotnet/EtabsMcp.sln`)
 
 | Project | Output | Purpose |
 |---|---|---|

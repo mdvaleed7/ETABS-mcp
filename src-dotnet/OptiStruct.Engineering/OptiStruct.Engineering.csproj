@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>OptiStruct.Engineering</RootNamespace>
+    <AssemblyName>OptiStruct.Engineering</AssemblyName>
+    <Product>OptiStruct ETABS</Product>
+    <Version>1.0.0</Version>
+    <Description>Independent structural engineering libraries (RCC, Steel, Foundation, Seismic, QA, Numerical Methods) across IS/BIS, ACI/AISC, and Eurocodes — zero ETABS or WPF dependencies.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OptiStruct.Core\OptiStruct.Core.csproj" />
+  </ItemGroup>
+</Project>

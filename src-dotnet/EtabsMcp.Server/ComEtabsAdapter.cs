@@ -56,6 +56,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     };
 
     private readonly CsiProductSpec _product;
+    private readonly object _comSync = new();
     private object? _etabsObject;
     private object? _sapModel;
     private string _connectionMode = "Disconnected";
@@ -405,31 +406,73 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
 
     public object? InvokeCom(string interfacePath, string methodName, object?[] args, int[]? byRefIndices = null)
     {
-        object target = GetSubInterface(RequireSapModel(), interfacePath);
-        if (byRefIndices is { Length: > 0 } && args.Length > 0)
+        lock (_comSync)
         {
-            var mods = new ParameterModifier(args.Length);
-            foreach (int idx in byRefIndices)
-                if (idx >= 0 && idx < args.Length) mods[idx] = true;
-            return target.GetType().InvokeMember(methodName, BindingFlags.InvokeMethod, null, target, args, new[] { mods }, null, null);
+            object target = GetSubInterface(RequireSapModel(), interfacePath);
+            if (byRefIndices is { Length: > 0 } && args.Length > 0)
+            {
+                var mods = new ParameterModifier(args.Length);
+                foreach (int idx in byRefIndices)
+                    if (idx >= 0 && idx < args.Length) mods[idx] = true;
+                return target.GetType().InvokeMember(methodName, BindingFlags.InvokeMethod, null, target, args, new[] { mods }, null, null);
+            }
+            return target.GetType().InvokeMember(methodName, BindingFlags.InvokeMethod, null, target, args.Length == 0 ? null : args);
         }
-        return target.GetType().InvokeMember(methodName, BindingFlags.InvokeMethod, null, target, args.Length == 0 ? null : args);
     }
 
     public bool HasComMethod(string interfacePath, string methodName)
     {
-        try
+        lock (_comSync)
         {
-            object target = GetSubInterface(RequireSapModel(), interfacePath);
-            // Late-bound IDispatch objects may not expose CLR MethodInfo via GetMethod; check CLR metadata first.
-            if (target.GetType().GetMethod(methodName) is not null) return true;
-            return OperatingSystem.IsWindows() && Marshal.IsComObject(target);
-        }
-        catch
-        {
-            return false;
+            try
+            {
+                object target = GetSubInterface(RequireSapModel(), interfacePath);
+                if (target.GetType().GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase) is not null)
+                    return true;
+                if (OperatingSystem.IsWindows() && Marshal.IsComObject(target))
+                {
+                    // Probe COM IDispatch via GetIDsOfNames instead of blindly returning true.
+                    IntPtr pDisp = Marshal.GetIDispatchForObject(target);
+                    try
+                    {
+                        return TryGetDispId(pDisp, methodName);
+                    }
+                    finally
+                    {
+                        Marshal.Release(pDisp);
+                    }
+                }
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
+
+    [SupportedOSPlatform("windows")]
+    private static bool TryGetDispId(IntPtr pDisp, string methodName)
+    {
+        // IDispatch vtable slot 5 is GetIDsOfNames(REFIID, LPOLESTR*, UINT, LCID, DISPID*)
+        IntPtr vtable = Marshal.ReadIntPtr(pDisp);
+        IntPtr fnPtr = Marshal.ReadIntPtr(vtable, 5 * IntPtr.Size);
+        var getIds = Marshal.GetDelegateForFunctionPointer<GetIdsOfNamesDelegate>(fnPtr);
+        Guid iidNull = Guid.Empty;
+        string[] names = { methodName };
+        int[] dispIds = { -1 };
+        int hr = getIds(pDisp, ref iidNull, names, 1, 0x0409, dispIds);
+        return hr == 0 && dispIds[0] != -1;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetIdsOfNamesDelegate(
+        IntPtr pDisp,
+        ref Guid riid,
+        [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] rgszNames,
+        uint cNames,
+        uint lcid,
+        [Out, MarshalAs(UnmanagedType.LPArray)] int[] rgDispId);
 
     public IReadOnlyList<string> GetStoryNames()
     {
@@ -479,7 +522,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     {
         if (modifiers8.Length != 8)
             throw new ArgumentException($"FrameObj.SetModifiers requires 8 elements, got {modifiers8.Length}.");
-        object?[] args = { name, modifiers8 };
+        object?[] args = { name, modifiers8, 0 };
         return Convert.ToInt32(InvokeCom("FrameObj", "SetModifiers", args, new[] { 1 }));
     }
 
@@ -487,7 +530,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     {
         if (modifiers10.Length != 10)
             throw new ArgumentException($"AreaObj.SetModifiers requires 10 elements, got {modifiers10.Length}.");
-        object?[] args = { name, modifiers10 };
+        object?[] args = { name, modifiers10, 0 };
         return Convert.ToInt32(InvokeCom("AreaObj", "SetModifiers", args, new[] { 1 }));
     }
 

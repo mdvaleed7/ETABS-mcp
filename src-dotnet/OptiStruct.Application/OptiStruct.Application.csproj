@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>OptiStruct.Application</RootNamespace>
+    <AssemblyName>OptiStruct.Application</AssemblyName>
+    <Product>OptiStruct ETABS</Product>
+    <Version>1.0.0</Version>
+    <Description>Application services, use cases, gateway abstractions, command validation, dry-run planning, and audit logging.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OptiStruct.Core\OptiStruct.Core.csproj" />
+    <ProjectReference Include="..\OptiStruct.Engineering\OptiStruct.Engineering.csproj" />
+  </ItemGroup>
+</Project>

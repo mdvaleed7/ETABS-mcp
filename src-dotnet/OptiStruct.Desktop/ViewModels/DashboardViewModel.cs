@@ -1,0 +1,403 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Windows.Input;
+using OptiStruct.Application.Audit;
+using OptiStruct.Application.Commands;
+using OptiStruct.Application.Services;
+using OptiStruct.Core.CodeBasis;
+using OptiStruct.Core.Models;
+using OptiStruct.Core.Results;
+using OptiStruct.Desktop.Infrastructure;
+using OptiStruct.Engineering.Foundation;
+using OptiStruct.Engineering.Rcc;
+using OptiStruct.Engineering.Seismic;
+using OptiStruct.Engineering.Steel;
+
+namespace OptiStruct.Desktop.ViewModels;
+
+public sealed record NavigationModuleItem(int Index, string Key, string Title, string Category, string Subtitle);
+
+/// <summary>
+/// Strict MVVM ViewModel for the OptiStruct ETABS WPF Dashboard.
+/// All ETABS gateway calls and engineering calculations delegate cleanly to OptiStructWorkspaceService;
+/// WPF code-behind contains zero API or engineering logic.
+/// </summary>
+public sealed class DashboardViewModel : ObservableObject
+{
+    private readonly OptiStructWorkspaceService _workspace;
+
+    public ObservableCollection<NavigationModuleItem> Modules { get; } = new()
+    {
+        new(0,  "ModelInfo",    "Model Information",          "Model",       "Connection status, stories, grids & inventory"),
+        new(1,  "ModelQa",      "Model QA and Validation",    "Model",       "Pre-flight structural integrity & self-weight audit"),
+        new(2,  "MatSec",       "Materials and Sections",     "Properties",  "Extracted SI materials, frame & area sections"),
+        new(3,  "LoadPatterns", "Load Patterns",              "Loading",     "Inspect & create validated load patterns (with dry-run)"),
+        new(4,  "LoadCombos",   "Load Cases & Combinations",  "Loading",     "Analysis cases, run status & combinations"),
+        new(5,  "LoadAssign",   "Load Assignments",           "Loading",     "Assigned loads & dry-run area/frame load tools"),
+        new(6,  "Seismic",      "Seismic Analysis",           "Lateral",     "IS 1893 / ASCE 7 / EC8 periods, drifts & scaling"),
+        new(7,  "Modal",        "Modal Analysis",             "Lateral",     "Eigen periods, frequencies & mass participation"),
+        new(8,  "RespSpec",     "Response Spectrum",          "Lateral",     "IS 1893 Table 3 damping & RSA scale factor audit"),
+        new(9,  "Results",      "Structural Results",         "Results",     "Base reactions, story drifts & frame/shell results"),
+        new(10, "RccDesign",    "RCC Design",                 "Design",      "Independent beam, column & punching checks (IS/ACI/EC2)"),
+        new(11, "SteelDesign",  "Steel Design",               "Design",      "Independent I-section checks (IS 800 / AISC 360 / EC3)"),
+        new(12, "FndDesign",    "Foundation Design",          "Design",      "Isolated/Combined/Strip/Raft bearing, punching & flexure"),
+        new(13, "Reports",      "Reports and Audit Trail",    "Governance",  "Structured calculation reports & full write audit log"),
+        new(14, "McpConfig",    "MCP Status & Configuration", "AI / Codex",  "Standalone optistruct-etabs-mcp setup for Codex/Claude/Gemini")
+    };
+
+    // Main Dashboard telemetry
+    private NavigationModuleItem _selectedModule;
+    private string _connectionStatus = "Disconnected";
+    private string _etabsVersion = "—";
+    private string _activeModelName = "(No model connected)";
+    private string _activeModelPath = "";
+    private string _presentUnits = "kN_m_C";
+    private string _analysisStatusSummary = "Not queried";
+    private string _validationStatusSummary = "Not run";
+    private int _storyCount, _gridCount, _jointCount, _frameCount, _areaCount;
+    private string _statusMessage = "Ready. Connect to a running CSI ETABS session or run offline engineering design modules.";
+    private bool _dryRunWrites = true;
+    private DesignJurisdiction _selectedJurisdiction = DesignJurisdiction.IS_BIS;
+
+    // Live model collections
+    public ObservableCollection<StoryDefinition> Stories { get; } = new();
+    public ObservableCollection<GridSystemDefinition> Grids { get; } = new();
+    public ObservableCollection<MaterialDefinition> Materials { get; } = new();
+    public ObservableCollection<FrameSectionDefinition> FrameSections { get; } = new();
+    public ObservableCollection<AreaSectionDefinition> AreaSections { get; } = new();
+    public ObservableCollection<LoadPatternDefinition> LoadPatterns { get; } = new();
+    public ObservableCollection<LoadCaseDefinition> LoadCases { get; } = new();
+    public ObservableCollection<LoadComboDefinition> LoadCombos { get; } = new();
+    public ObservableCollection<ModalModeResult> ModalModes { get; } = new();
+    public ObservableCollection<StoryDriftResult> StoryDrifts { get; } = new();
+    public ObservableCollection<BaseReactionResult> BaseReactions { get; } = new();
+    public ObservableCollection<EngineeringCheckItem> ActiveChecks { get; } = new();
+    public ObservableCollection<AuditEntry> AuditEntries { get; } = new();
+
+    // Load Pattern / Assignment creation inputs
+    private string _newPatternName = "SDL_OPT";
+    private string _newPatternType = "SuperDead";
+    private string _newPatternSelfWeight = "0.0";
+    private string _assignTargetArea = "ALL_SLABS";
+    private string _assignAreaValueKpa = "-1.5";
+    private string _rsaZone = "III";
+    private string _rsaImportance = "1.2";
+    private string _rsaR = "5.0";
+    private string _rsaDampingPct = "5.0";
+    private string _rsaOutput = "Click 'Compute RSA Scale Factor' to evaluate IS 1893:2016 Z*I*g/(2R) with exact Table 3 damping.";
+
+    // Independent RCC / Steel / Foundation interactive inputs
+    private string _rccB = "300", _rccD = "550", _rccCover = "40", _rccSpan = "6.0", _rccFck = "30", _rccFy = "500", _rccMu = "180", _rccVu = "140";
+    private string _steelD = "450", _steelBf = "200", _steelTf = "14", _steelTw = "8", _steelKlx = "6.0", _steelKly = "3.0", _steelFy = "345", _steelP = "400", _steelV = "120", _steelMx = "210";
+    private string _fndL = "2.6", _fndB = "2.6", _fndH = "550", _fndCol = "0.45", _fndSbc = "200", _fndPserv = "950", _fndPult = "1425", _fndKs = "25000";
+    private string _activeReportMarkdown = "# OptiStruct ETABS\n\nSelect any engineering module or run Model QA to view a traceable Markdown report here.";
+
+    public DashboardViewModel(OptiStructWorkspaceService workspace)
+    {
+        _workspace = workspace;
+        _selectedModule = Modules[0];
+
+        ConnectCommand = new AsyncRelayCommand(ConnectAsync, onError: HandleError);
+        DisconnectCommand = new AsyncRelayCommand(DisconnectAsync, onError: HandleError);
+        RefreshModelCommand = new AsyncRelayCommand(RefreshAllModelDataAsync, onError: HandleError);
+        RunModelQaCommand = new AsyncRelayCommand(RunModelQaAsync, onError: HandleError);
+        CreateLoadPatternCommand = new AsyncRelayCommand(CreateLoadPatternAsync, onError: HandleError);
+        AssignAreaLoadCommand = new AsyncRelayCommand(AssignAreaLoadAsync, onError: HandleError);
+        ExtractResultsCommand = new AsyncRelayCommand(ExtractModalAndResultsAsync, onError: HandleError);
+        RunSeismicCheckCommand = new AsyncRelayCommand(RunSeismicCheckAsync, onError: HandleError);
+        ComputeRsaCommand = new SyncRelayCommand(ComputeRsaScale, onError: HandleError);
+        RunRccBeamCommand = new SyncRelayCommand(RunRccBeamDesign, onError: HandleError);
+        RunSteelCheckCommand = new SyncRelayCommand(RunSteelCheck, onError: HandleError);
+        RunFootingCheckCommand = new SyncRelayCommand(RunFoundationCheck, onError: HandleError);
+        RefreshAuditCommand = new SyncRelayCommand(RefreshAuditLog, onError: HandleError);
+
+        RefreshAuditLog();
+    }
+
+    public ICommand ConnectCommand { get; }
+    public ICommand DisconnectCommand { get; }
+    public ICommand RefreshModelCommand { get; }
+    public ICommand RunModelQaCommand { get; }
+    public ICommand CreateLoadPatternCommand { get; }
+    public ICommand AssignAreaLoadCommand { get; }
+    public ICommand ExtractResultsCommand { get; }
+    public ICommand RunSeismicCheckCommand { get; }
+    public ICommand ComputeRsaCommand { get; }
+    public ICommand RunRccBeamCommand { get; }
+    public ICommand RunSteelCheckCommand { get; }
+    public ICommand RunFootingCheckCommand { get; }
+    public ICommand RefreshAuditCommand { get; }
+
+    public IReadOnlyList<DesignJurisdiction> Jurisdictions { get; } = Enum.GetValues<DesignJurisdiction>();
+
+    public NavigationModuleItem SelectedModule
+    {
+        get => _selectedModule;
+        set
+        {
+            if (SetProperty(ref _selectedModule, value))
+                RaisePropertyChanged(nameof(SelectedModuleIndex));
+        }
+    }
+
+    public int SelectedModuleIndex
+    {
+        get => _selectedModule.Index;
+        set
+        {
+            if (value >= 0 && value < Modules.Count)
+                SelectedModule = Modules[value];
+        }
+    }
+
+    public string ConnectionStatus { get => _connectionStatus; set => SetProperty(ref _connectionStatus, value); }
+    public string EtabsVersion { get => _etabsVersion; set => SetProperty(ref _etabsVersion, value); }
+    public string ActiveModelName { get => _activeModelName; set => SetProperty(ref _activeModelName, value); }
+    public string ActiveModelPath { get => _activeModelPath; set => SetProperty(ref _activeModelPath, value); }
+    public string PresentUnits { get => _presentUnits; set => SetProperty(ref _presentUnits, value); }
+    public string AnalysisStatusSummary { get => _analysisStatusSummary; set => SetProperty(ref _analysisStatusSummary, value); }
+    public string ValidationStatusSummary { get => _validationStatusSummary; set => SetProperty(ref _validationStatusSummary, value); }
+    public int StoryCount { get => _storyCount; set => SetProperty(ref _storyCount, value); }
+    public int GridCount { get => _gridCount; set => SetProperty(ref _gridCount, value); }
+    public int JointCount { get => _jointCount; set => SetProperty(ref _jointCount, value); }
+    public int FrameCount { get => _frameCount; set => SetProperty(ref _frameCount, value); }
+    public int AreaCount { get => _areaCount; set => SetProperty(ref _areaCount, value); }
+    public string StatusMessage { get => _statusMessage; set => SetProperty(ref _statusMessage, value); }
+    public bool DryRunWrites { get => _dryRunWrites; set => SetProperty(ref _dryRunWrites, value); }
+    public DesignJurisdiction SelectedJurisdiction { get => _selectedJurisdiction; set => SetProperty(ref _selectedJurisdiction, value); }
+
+    public string NewPatternName { get => _newPatternName; set => SetProperty(ref _newPatternName, value); }
+    public string NewPatternType { get => _newPatternType; set => SetProperty(ref _newPatternType, value); }
+    public string NewPatternSelfWeight { get => _newPatternSelfWeight; set => SetProperty(ref _newPatternSelfWeight, value); }
+    public string AssignTargetArea { get => _assignTargetArea; set => SetProperty(ref _assignTargetArea, value); }
+    public string AssignAreaValueKpa { get => _assignAreaValueKpa; set => SetProperty(ref _assignAreaValueKpa, value); }
+    public string RsaZone { get => _rsaZone; set => SetProperty(ref _rsaZone, value); }
+    public string RsaImportance { get => _rsaImportance; set => SetProperty(ref _rsaImportance, value); }
+    public string RsaR { get => _rsaR; set => SetProperty(ref _rsaR, value); }
+    public string RsaDampingPct { get => _rsaDampingPct; set => SetProperty(ref _rsaDampingPct, value); }
+    public string RsaOutput { get => _rsaOutput; set => SetProperty(ref _rsaOutput, value); }
+
+    public string RccB { get => _rccB; set => SetProperty(ref _rccB, value); }
+    public string RccD { get => _rccD; set => SetProperty(ref _rccD, value); }
+    public string RccCover { get => _rccCover; set => SetProperty(ref _rccCover, value); }
+    public string RccSpan { get => _rccSpan; set => SetProperty(ref _rccSpan, value); }
+    public string RccFck { get => _rccFck; set => SetProperty(ref _rccFck, value); }
+    public string RccFy { get => _rccFy; set => SetProperty(ref _rccFy, value); }
+    public string RccMu { get => _rccMu; set => SetProperty(ref _rccMu, value); }
+    public string RccVu { get => _rccVu; set => SetProperty(ref _rccVu, value); }
+
+    public string SteelD { get => _steelD; set => SetProperty(ref _steelD, value); }
+    public string SteelBf { get => _steelBf; set => SetProperty(ref _steelBf, value); }
+    public string SteelTf { get => _steelTf; set => SetProperty(ref _steelTf, value); }
+    public string SteelTw { get => _steelTw; set => SetProperty(ref _steelTw, value); }
+    public string SteelKlx { get => _steelKlx; set => SetProperty(ref _steelKlx, value); }
+    public string SteelKly { get => _steelKly; set => SetProperty(ref _steelKly, value); }
+    public string SteelFy { get => _steelFy; set => SetProperty(ref _steelFy, value); }
+    public string SteelP { get => _steelP; set => SetProperty(ref _steelP, value); }
+    public string SteelV { get => _steelV; set => SetProperty(ref _steelV, value); }
+    public string SteelMx { get => _steelMx; set => SetProperty(ref _steelMx, value); }
+
+    public string FndL { get => _fndL; set => SetProperty(ref _fndL, value); }
+    public string FndB { get => _fndB; set => SetProperty(ref _fndB, value); }
+    public string FndH { get => _fndH; set => SetProperty(ref _fndH, value); }
+    public string FndCol { get => _fndCol; set => SetProperty(ref _fndCol, value); }
+    public string FndSbc { get => _fndSbc; set => SetProperty(ref _fndSbc, value); }
+    public string FndPserv { get => _fndPserv; set => SetProperty(ref _fndPserv, value); }
+    public string FndPult { get => _fndPult; set => SetProperty(ref _fndPult, value); }
+    public string FndKs { get => _fndKs; set => SetProperty(ref _fndKs, value); }
+
+    public string ActiveReportMarkdown { get => _activeReportMarkdown; set => SetProperty(ref _activeReportMarkdown, value); }
+
+    public string McpConfigSnippet =>
+        """
+        {
+          "mcpServers": {
+            "optistruct-etabs": {
+              "command": "optistruct-etabs-mcp.exe",
+              "args": ["--stdio"]
+            }
+          }
+        }
+        """;
+
+    public async Task InitializeIfConnectedAsync()
+    {
+        if (_workspace.Gateway.IsConnected)
+            await RefreshAllModelDataAsync().ConfigureAwait(true);
+    }
+
+    private async Task ConnectAsync()
+    {
+        StatusMessage = "Connecting to active CSI ETABS instance...";
+        var info = await _workspace.Gateway.ConnectAsync(new ConnectEtabsCommand(AttachToExisting: true, LaunchIfNeeded: false, Actor: "Desktop")).ConfigureAwait(true);
+        ApplyConnectionInfo(info);
+        if (info.IsConnected) await RefreshAllModelDataAsync().ConfigureAwait(true);
+        RefreshAuditLog();
+    }
+
+    private async Task DisconnectAsync()
+    {
+        var info = await _workspace.Gateway.DisconnectAsync("Desktop").ConfigureAwait(true);
+        ApplyConnectionInfo(info);
+        StatusMessage = info.StatusMessage ?? "Disconnected.";
+        RefreshAuditLog();
+    }
+
+    private async Task RefreshAllModelDataAsync()
+    {
+        var snap = await _workspace.Gateway.CaptureModelSnapshotAsync().ConfigureAwait(true);
+        ApplyConnectionInfo(snap.Summary.Connection);
+        StoryCount = snap.Summary.StoryCount;
+        GridCount = snap.Summary.GridSystemCount;
+        JointCount = snap.Summary.JointCount;
+        FrameCount = snap.Summary.FrameCount;
+        AreaCount = snap.Summary.AreaCount;
+        AnalysisStatusSummary = $"{snap.Summary.AnalyzedCaseCount} / {snap.Summary.LoadCaseCount} cases analyzed";
+
+        Replace(Stories, snap.Stories);
+        Replace(Grids, snap.Grids);
+        Replace(Materials, snap.Materials);
+        Replace(FrameSections, snap.FrameSections);
+        Replace(AreaSections, snap.AreaSections);
+        Replace(LoadPatterns, snap.LoadPatterns);
+        Replace(LoadCases, snap.LoadCases);
+        Replace(LoadCombos, snap.LoadCombos);
+
+        StatusMessage = $"Model refreshed: {snap.Summary.Connection.ModelName} ({StoryCount} stories, {FrameCount} frames, {AreaCount} areas).";
+        RefreshAuditLog();
+    }
+
+    private async Task RunModelQaAsync()
+    {
+        var report = await _workspace.RunModelQaAsync(SelectedJurisdiction, "Desktop").ConfigureAwait(true);
+        ApplyReport(report);
+        ValidationStatusSummary = $"{report.OverallStatus} ({report.Checks.Count(c => c.Status == CheckStatus.Pass)}/{report.Checks.Count} pass)";
+        StatusMessage = $"Model QA completed: {ValidationStatusSummary}.";
+        RefreshAuditLog();
+    }
+
+    private async Task CreateLoadPatternAsync()
+    {
+        double sw = ParseDouble(NewPatternSelfWeight, "Self Weight");
+        var res = await _workspace.Gateway.CreateLoadPatternAsync(new CreateLoadPatternCommand(
+            NewPatternName, NewPatternType, sw, DryRun: DryRunWrites, Actor: "Desktop")).ConfigureAwait(true);
+        StatusMessage = $"[{(res.DryRun ? "DRY-RUN" : "APPLIED")}] {res.Summary}";
+        ActiveReportMarkdown = $"# Load Pattern Operation ({res.AuditEntryId})\n\n- **DryRun:** {res.DryRun}\n- **Summary:** {res.Summary}\n\n" +
+                               string.Join("\n", res.PlannedOrAppliedActions.Select(a => $"- `{a}`"));
+        if (!res.DryRun && res.Succeeded) await RefreshAllModelDataAsync().ConfigureAwait(true);
+        RefreshAuditLog();
+    }
+
+    private async Task AssignAreaLoadAsync()
+    {
+        double val = ParseDouble(AssignAreaValueKpa, "Area Load (kPa)");
+        var res = await _workspace.Gateway.AssignAreaLoadAsync(new AssignAreaLoadCommand(
+            AssignTargetArea, NewPatternName, val, DryRun: DryRunWrites, Actor: "Desktop")).ConfigureAwait(true);
+        StatusMessage = $"[{(res.DryRun ? "DRY-RUN" : "APPLIED")}] {res.Summary}";
+        ActiveReportMarkdown = $"# Area Load Assignment ({res.AuditEntryId})\n\n- **Units:** {res.Units}\n- **DryRun:** {res.DryRun}\n\n" +
+                               string.Join("\n", res.PlannedOrAppliedActions.Select(a => $"- `{a}`"));
+        RefreshAuditLog();
+    }
+
+    private async Task ExtractModalAndResultsAsync()
+    {
+        var modes = await _workspace.Gateway.GetModalResultsAsync("MODAL").ConfigureAwait(true);
+        Replace(ModalModes, modes);
+        var drifts = await _workspace.Gateway.GetStoryDriftsAsync().ConfigureAwait(true);
+        Replace(StoryDrifts, drifts);
+        var reactions = await _workspace.Gateway.GetBaseReactionsAsync().ConfigureAwait(true);
+        Replace(BaseReactions, reactions);
+        StatusMessage = $"Extracted {modes.Count} modes, {drifts.Count} drift rows, and {reactions.Count} base reaction rows (SI).";
+        RefreshAuditLog();
+    }
+
+    private async Task RunSeismicCheckAsync()
+    {
+        double h = Stories.Count > 0 ? Math.Max(Stories.Sum(s => s.HeightM), 1.0) : 30.0;
+        var report = _workspace.SeismicEngine.EvaluateSeismicPerformance(new SeismicCheckInput(
+            SelectedJurisdiction, h, 20.0, 20.0, "RC_MRF", ModalModes.ToList(), StoryDrifts.ToList()));
+        ApplyReport(report);
+        StatusMessage = $"Seismic audit ({SelectedJurisdiction}): {report.OverallStatus}.";
+        await Task.CompletedTask;
+    }
+
+    private void ComputeRsaScale()
+    {
+        double z = RsaZone.Trim().ToUpperInvariant() switch { "II" => 0.10, "III" => 0.16, "IV" => 0.24, "V" => 0.36, _ => 0.16 };
+        double imp = ParseDouble(RsaImportance, "Importance I");
+        double r = ParseDouble(RsaR, "Response Reduction R");
+        double damp = ParseDouble(RsaDampingPct, "Damping %");
+        double df = SeismicDesignEngine.Is1893DampingFactor(damp);
+        double sf = (z * imp * 9.80665 / (2.0 * r)) * df;
+        RsaOutput = $"IS 1893:2016 Zone {RsaZone}: Z={z:F2}, I={imp:F2}, R={r:F2}, Damping={damp:F1}% (Table 3 factor={df:F3}) -> Scale Factor = {sf:F4} m/s² (kN-m-C)";
+        StatusMessage = RsaOutput;
+    }
+
+    private void RunRccBeamDesign()
+    {
+        var report = _workspace.RccEngine.DesignBeam(new RccBeamInput(
+            SelectedJurisdiction,
+            ParseDouble(RccB, "Width b"), ParseDouble(RccD, "Depth D"), ParseDouble(RccCover, "Cover"),
+            ParseDouble(RccSpan, "Span"), ParseDouble(RccFck, "fck/f'c"), ParseDouble(RccFy, "fy"),
+            ParseDouble(RccMu, "Mu"), ParseDouble(RccVu, "Vu")));
+        ApplyReport(report);
+        StatusMessage = $"RCC Beam Check ({SelectedJurisdiction}): {report.OverallStatus} (Max D/C = {report.MaxUtilization:F3}).";
+    }
+
+    private void RunSteelCheck()
+    {
+        var report = _workspace.SteelEngine.CheckISectionMember(new SteelMemberInput(
+            SelectedJurisdiction,
+            ParseDouble(SteelD, "Depth"), ParseDouble(SteelBf, "Flange Width"), ParseDouble(SteelTf, "Flange Thk"), ParseDouble(SteelTw, "Web Thk"),
+            ParseDouble(SteelKlx, "KLx"), ParseDouble(SteelKly, "KLy"), ParseDouble(SteelFy, "Fy"), 200000.0,
+            0.0, ParseDouble(SteelP, "Compression"), ParseDouble(SteelV, "Shear"), ParseDouble(SteelMx, "Moment")));
+        ApplyReport(report);
+        StatusMessage = $"Steel Member Check ({SelectedJurisdiction}): {report.OverallStatus} (Max D/C = {report.MaxUtilization:F3}).";
+    }
+
+    private void RunFoundationCheck()
+    {
+        double? ks = double.TryParse(FndKs, NumberStyles.Float, CultureInfo.InvariantCulture, out double kVal) && kVal > 0 ? kVal : null;
+        double col = ParseDouble(FndCol, "Column Width");
+        var report = _workspace.FoundationEngine.DesignFooting(new FootingDesignInput(
+            SelectedJurisdiction, FootingType.Isolated,
+            ParseDouble(FndL, "Length L"), ParseDouble(FndB, "Width B"), ParseDouble(FndH, "Thickness H"), 75.0,
+            col, col, 30.0, 500.0, ParseDouble(FndSbc, "Allowable Bearing"),
+            ParseDouble(FndPserv, "Service P"), 0, 0, ParseDouble(FndPult, "Factored P"), 0, 0, ks));
+        ApplyReport(report);
+        StatusMessage = $"Foundation Check ({SelectedJurisdiction}): {report.OverallStatus} (Max D/C = {report.MaxUtilization:F3}).";
+    }
+
+    private void ApplyConnectionInfo(EtabsConnectionInfo info)
+    {
+        ConnectionStatus = info.IsConnected ? $"Connected ({info.HostMode})" : "Disconnected";
+        EtabsVersion = info.IsConnected ? info.EtabsVersion : "—";
+        ActiveModelName = info.IsConnected ? info.ModelName : "(No model connected)";
+        ActiveModelPath = info.ModelFilePath;
+        PresentUnits = info.PresentUnits.ToString();
+        if (!string.IsNullOrWhiteSpace(info.StatusMessage)) StatusMessage = info.StatusMessage;
+    }
+
+    private void ApplyReport(CalculationReport report)
+    {
+        Replace(ActiveChecks, report.Checks);
+        ActiveReportMarkdown = OptiStructWorkspaceService.FormatCalculationReportMarkdown(report);
+    }
+
+    private void RefreshAuditLog() => Replace(AuditEntries, _workspace.Audit.GetEntries(200));
+
+    private void HandleError(Exception ex) => StatusMessage = $"Error: {ex.Message}";
+
+    private static double ParseDouble(string text, string label)
+    {
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double val) || !double.IsFinite(val))
+            throw new ArgumentException($"Invalid numeric value for {label}: '{text}'.");
+        return val;
+    }
+
+    private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> items)
+    {
+        target.Clear();
+        foreach (var item in items) target.Add(item);
+    }
+}

@@ -68,9 +68,11 @@ public sealed partial class EtabsToolHandlers
             CheckRet(_etabs.InvokeCom("PointObj", "GetNameList", listArgs, new[] { 0, 1 }), "PointObj.GetNameList");
             var names = ComEtabsAdapter.ToStringArray(listArgs[1]);
             var points = new List<object>(names.Length);
+            var warnings = new List<string>();
             foreach (string nm in names)
             {
                 double x = 0, y = 0, z = 0;
+                bool readOk = false;
                 try
                 {
                     object?[] cArgs = { nm, 0.0, 0.0, 0.0 };
@@ -78,11 +80,13 @@ public sealed partial class EtabsToolHandlers
                     x = Convert.ToDouble(cArgs[1], CultureInfo.InvariantCulture);
                     y = Convert.ToDouble(cArgs[2], CultureInfo.InvariantCulture);
                     z = Convert.ToDouble(cArgs[3], CultureInfo.InvariantCulture);
+                    readOk = true;
                 }
-                catch { /* best-effort per point */ }
-                points.Add(new { name = nm, x, y, z });
+                catch (Exception ex) { warnings.Add($"Point '{nm}': {ex.Message}"); }
+                points.Add(new { name = nm, x, y, z, read_ok = readOk });
             }
-            return Ok(points, $"Found {points.Count} point(s).");
+            string? units = _etabs.GetStatus().PresentUnits;
+            return Ok(new { units, points, warnings }, $"Found {points.Count} point(s){(warnings.Count > 0 ? $" ({warnings.Count} readback warning(s))" : "")}.");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
@@ -96,6 +100,7 @@ public sealed partial class EtabsToolHandlers
             CheckRet(_etabs.InvokeCom("FrameObj", "GetNameList", listArgs, new[] { 0, 1 }), "FrameObj.GetNameList");
             var names = ComEtabsAdapter.ToStringArray(listArgs[1]);
             var frames = new List<object>(names.Length);
+            var warnings = new List<string>();
             foreach (string nm in names)
             {
                 string pi = "", pj = "", sec = "";
@@ -106,17 +111,17 @@ public sealed partial class EtabsToolHandlers
                     pi = Convert.ToString(pArgs[1]) ?? "";
                     pj = Convert.ToString(pArgs[2]) ?? "";
                 }
-                catch { }
+                catch (Exception ex) { warnings.Add($"Frame '{nm}' points: {ex.Message}"); }
                 try
                 {
                     object?[] sArgs = { nm, "", "" };
                     CheckRet(_etabs.InvokeCom("FrameObj", "GetSection", sArgs, new[] { 1, 2 }), "FrameObj.GetSection");
                     sec = Convert.ToString(sArgs[1]) ?? "";
                 }
-                catch { }
+                catch (Exception ex) { warnings.Add($"Frame '{nm}' section: {ex.Message}"); }
                 frames.Add(new { name = nm, point_i = pi, point_j = pj, section = sec });
             }
-            return Ok(frames, $"Found {frames.Count} frame(s).");
+            return Ok(new { frames, warnings }, $"Found {frames.Count} frame(s){(warnings.Count > 0 ? $" ({warnings.Count} readback warning(s))" : "")}.");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
@@ -130,6 +135,7 @@ public sealed partial class EtabsToolHandlers
             CheckRet(_etabs.InvokeCom("AreaObj", "GetNameList", listArgs, new[] { 0, 1 }), "AreaObj.GetNameList");
             var names = ComEtabsAdapter.ToStringArray(listArgs[1]);
             var areas = new List<object>(names.Length);
+            var warnings = new List<string>();
             foreach (string nm in names)
             {
                 string[] pts = Array.Empty<string>();
@@ -140,17 +146,17 @@ public sealed partial class EtabsToolHandlers
                     CheckRet(_etabs.InvokeCom("AreaObj", "GetPoints", pArgs, new[] { 1, 2 }), "AreaObj.GetPoints");
                     pts = ComEtabsAdapter.ToStringArray(pArgs[2]);
                 }
-                catch { }
+                catch (Exception ex) { warnings.Add($"Area '{nm}' points: {ex.Message}"); }
                 try
                 {
                     object?[] sArgs = { nm, "" };
                     CheckRet(_etabs.InvokeCom("AreaObj", "GetProperty", sArgs, new[] { 1 }), "AreaObj.GetProperty");
                     sec = Convert.ToString(sArgs[1]) ?? "";
                 }
-                catch { }
+                catch (Exception ex) { warnings.Add($"Area '{nm}' property: {ex.Message}"); }
                 areas.Add(new { name = nm, num_points = pts.Length, points = pts, section = sec });
             }
-            return Ok(areas, $"Found {areas.Count} area(s).");
+            return Ok(new { areas, warnings }, $"Found {areas.Count} area(s){(warnings.Count > 0 ? $" ({warnings.Count} readback warning(s))" : "")}.");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
@@ -203,6 +209,7 @@ public sealed partial class EtabsToolHandlers
             CheckRet(_etabs.InvokeCom("PropMaterial", "GetNameList", listArgs, new[] { 0, 1 }), "PropMaterial.GetNameList");
             var names = ComEtabsAdapter.ToStringArray(listArgs[1]);
             var mats = new List<object>(names.Length);
+            var warnings = new List<string>();
             foreach (string nm in names)
             {
                 string typeStr = "Unknown";
@@ -213,10 +220,10 @@ public sealed partial class EtabsToolHandlers
                     int code = Convert.ToInt32(mArgs[1], CultureInfo.InvariantCulture);
                     typeStr = EtabsConstants.MaterialTypesReverse.GetValueOrDefault(code, "Unknown");
                 }
-                catch { }
+                catch (Exception ex) { warnings.Add($"Material '{nm}': {ex.Message}"); }
                 mats.Add(new { name = nm, type = typeStr });
             }
-            return Ok(mats, $"Found {mats.Count} material(s).");
+            return Ok(new { materials = mats, warnings }, $"Found {mats.Count} material(s){(warnings.Count > 0 ? $" ({warnings.Count} readback warning(s))" : "")}.");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }

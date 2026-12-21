@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>OptiStruct.Etabs</RootNamespace>
+    <AssemblyName>OptiStruct.Etabs</AssemblyName>
+    <Product>OptiStruct ETABS</Product>
+    <Version>1.0.0</Version>
+    <Description>Verified CSI ETABS OAPI gateway with serialized COM transport, strict return-code checking, centralized unit conversion, dry-run previews, and audit logging.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OptiStruct.Core\OptiStruct.Core.csproj" />
+    <ProjectReference Include="..\OptiStruct.Application\OptiStruct.Application.csproj" />
+  </ItemGroup>
+</Project>

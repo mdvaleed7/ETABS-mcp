@@ -1,0 +1,382 @@
+<ui:FluentWindow x:Class="OptiStruct.Desktop.Views.DashboardWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 Title="OptiStruct ETABS — Structural Engineering Dashboard"
+                 Width="1440" Height="880"
+                 MinWidth="1100" MinHeight="700"
+                 WindowStartupLocation="CenterScreen"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="Mica">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Fluent Title Bar -->
+        <ui:TitleBar Grid.Row="0"
+                     Title="OptiStruct ETABS — Native CSI Plugin, Engineering Suite &amp; MCP Platform (WPF-UI 4.3.0)"
+                     ShowMaximize="True" ShowMinimize="True" ShowClose="True">
+            <ui:TitleBar.TrailingContent>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <ComboBox ItemsSource="{Binding Jurisdictions}" SelectedItem="{Binding SelectedJurisdiction}" Width="140" Margin="0,0,10,0" ToolTip="Active Design Standard Jurisdiction (strictly isolated)" />
+                    <ui:ToggleSwitch x:Name="ThemeToggle" IsChecked="True" OnContent="Dark" OffContent="Light" Checked="OnThemeToggled" Unchecked="OnThemeToggled" VerticalAlignment="Center" />
+                </StackPanel>
+            </ui:TitleBar.TrailingContent>
+        </ui:TitleBar>
+
+        <!-- Main Dashboard Telemetry Strip -->
+        <Grid Grid.Row="1" Margin="14,6,14,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <UniformGrid Grid.Column="0" Columns="6">
+                <ui:Card Margin="0,0,6,0" Padding="10">
+                    <StackPanel>
+                        <ui:TextBlock Text="ETABS CONNECTION" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="{Binding ConnectionStatus}" FontTypography="BodyStrong" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <ui:TextBlock Text="{Binding EtabsVersion, StringFormat=Ver: {0}}" FontSize="11" Appearance="Secondary" />
+                    </StackPanel>
+                </ui:Card>
+                <ui:Card Margin="3,0,3,0" Padding="10">
+                    <StackPanel>
+                        <ui:TextBlock Text="ACTIVE MODEL" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="{Binding ActiveModelName}" FontTypography="BodyStrong" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <ui:TextBlock Text="{Binding ActiveModelPath}" FontSize="10" Appearance="Secondary" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </ui:Card>
+                <ui:Card Margin="3,0,3,0" Padding="10">
+                    <StackPanel>
+                        <ui:TextBlock Text="MODEL UNITS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="{Binding PresentUnits}" FontTypography="BodyStrong" Margin="0,2,0,0" />
+                        <ui:TextBlock Text="Internal math: SI" FontSize="11" Appearance="Secondary" />
+                    </StackPanel>
+                </ui:Card>
+                <ui:Card Margin="3,0,3,0" Padding="10">
+                    <StackPanel>
+                        <ui:TextBlock Text="INVENTORY" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock FontTypography="BodyStrong" Margin="0,2,0,0">
+                            <Run Text="{Binding StoryCount}" /><Run Text=" St • " /><Run Text="{Binding GridCount}" /><Run Text=" Gr" />
+                        </ui:TextBlock>
+                        <ui:TextBlock FontSize="11" Appearance="Secondary">
+                            <Run Text="{Binding JointCount}" /><Run Text=" J • " /><Run Text="{Binding FrameCount}" /><Run Text=" F • " /><Run Text="{Binding AreaCount}" /><Run Text=" A" />
+                        </ui:TextBlock>
+                    </StackPanel>
+                </ui:Card>
+                <ui:Card Margin="3,0,3,0" Padding="10">
+                    <StackPanel>
+                        <ui:TextBlock Text="ANALYSIS STATUS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="{Binding AnalysisStatusSummary}" FontTypography="BodyStrong" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <ui:TextBlock Text="Read-only inspection" FontSize="11" Appearance="Secondary" />
+                    </StackPanel>
+                </ui:Card>
+                <ui:Card Margin="6,0,8,0" Padding="10">
+                    <StackPanel>
+                        <ui:TextBlock Text="VALIDATION STATUS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="{Binding ValidationStatusSummary}" FontTypography="BodyStrong" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <ui:TextBlock Text="Model QA Gate" FontSize="11" Appearance="Secondary" />
+                    </StackPanel>
+                </ui:Card>
+            </UniformGrid>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:Button Content="Connect" Appearance="Primary" Command="{Binding ConnectCommand}" Margin="0,0,6,0" />
+                <ui:Button Content="Refresh" Command="{Binding RefreshModelCommand}" Margin="0,0,6,0" />
+                <ui:Button Content="Run QA" Command="{Binding RunModelQaCommand}" Margin="0,0,6,0" />
+                <ui:Button Content="Detach" Command="{Binding DisconnectCommand}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Main Content: 15-Module Navigation Sidebar + Dynamic Workspace + Right Audit/Checks Panel -->
+        <Grid Grid.Row="2" Margin="14,0,14,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar: All 15 Navigation Modules -->
+            <ui:Card Grid.Column="0" Padding="6">
+                <DockPanel>
+                    <ui:TextBlock DockPanel.Dock="Top" Text="ENGINEERING MODULES" FontSize="11" FontWeight="SemiBold" Appearance="Secondary" Margin="8,4,8,8" />
+                    <ListBox ItemsSource="{Binding Modules}" SelectedItem="{Binding SelectedModule}" BorderThickness="0" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="4,3">
+                                    <ui:TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" />
+                                    <ui:TextBlock Text="{Binding Subtitle}" FontSize="11" Appearance="Secondary" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </ui:Card>
+
+            <!-- Center Workspace Bound to SelectedModuleIndex -->
+            <TabControl Grid.Column="2" SelectedIndex="{Binding SelectedModuleIndex}">
+                <!-- 0: Model Information -->
+                <TabItem Header="Model Info">
+                    <Grid Margin="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                            <ui:TextBlock DockPanel.Dock="Top" Text="Stories (SI: meters)" FontTypography="BodyStrong" Margin="0,0,0,6" />
+                            <ui:DataGrid ItemsSource="{Binding Stories}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        </DockPanel>
+                        <DockPanel Grid.Row="1">
+                            <ui:TextBlock DockPanel.Dock="Top" Text="Grid Systems (SI: meters)" FontTypography="BodyStrong" Margin="0,0,0,6" />
+                            <ui:DataGrid ItemsSource="{Binding Grids}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        </DockPanel>
+                    </Grid>
+                </TabItem>
+
+                <!-- 1: Model QA and Validation -->
+                <TabItem Header="Model QA">
+                    <DockPanel Margin="8">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+                            <ui:Button Content="Run Structural Model QA Audit" Appearance="Primary" Command="{Binding RunModelQaCommand}" />
+                        </StackPanel>
+                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 2: Materials and Sections -->
+                <TabItem Header="Materials &amp; Sections">
+                    <Grid Margin="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                            <ui:TextBlock DockPanel.Dock="Top" Text="Materials (MPa, kN/m³)" FontTypography="BodyStrong" />
+                            <ui:DataGrid ItemsSource="{Binding Materials}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        </DockPanel>
+                        <DockPanel Grid.Row="1" Margin="0,0,0,6">
+                            <ui:TextBlock DockPanel.Dock="Top" Text="Frame Sections (mm)" FontTypography="BodyStrong" />
+                            <ui:DataGrid ItemsSource="{Binding FrameSections}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        </DockPanel>
+                        <DockPanel Grid.Row="2">
+                            <ui:TextBlock DockPanel.Dock="Top" Text="Area Sections (mm)" FontTypography="BodyStrong" />
+                            <ui:DataGrid ItemsSource="{Binding AreaSections}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        </DockPanel>
+                    </Grid>
+                </TabItem>
+
+                <!-- 3: Load Patterns -->
+                <TabItem Header="Load Patterns">
+                    <DockPanel Margin="8">
+                        <ui:Card DockPanel.Dock="Top" Padding="10" Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:TextBox Text="{Binding NewPatternName}" PlaceholderText="Pattern Name" Width="140" Margin="0,0,8,0" />
+                                <ui:TextBox Text="{Binding NewPatternType}" PlaceholderText="Type (SuperDead/Live)" Width="140" Margin="0,0,8,0" />
+                                <ui:TextBox Text="{Binding NewPatternSelfWeight}" PlaceholderText="SW Mult" Width="80" Margin="0,0,8,0" />
+                                <ui:ToggleSwitch IsChecked="{Binding DryRunWrites}" OnContent="Dry-Run Preview" OffContent="Live Write" Margin="0,0,10,0" />
+                                <ui:Button Content="Create Pattern" Appearance="Primary" Command="{Binding CreateLoadPatternCommand}" />
+                            </StackPanel>
+                        </ui:Card>
+                        <ui:DataGrid ItemsSource="{Binding LoadPatterns}" AutoGenerateColumns="True" IsReadOnly="True" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 4: Load Cases & Combinations -->
+                <TabItem Header="Cases &amp; Combos">
+                    <Grid Margin="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                            <ui:TextBlock DockPanel.Dock="Top" Text="Load Cases" FontTypography="BodyStrong" />
+                            <ui:DataGrid ItemsSource="{Binding LoadCases}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        </DockPanel>
+                        <DockPanel Grid.Row="1">
+                            <ui:TextBlock DockPanel.Dock="Top" Text="Load Combinations" FontTypography="BodyStrong" />
+                            <ui:DataGrid ItemsSource="{Binding LoadCombos}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        </DockPanel>
+                    </Grid>
+                </TabItem>
+
+                <!-- 5: Load Assignments -->
+                <TabItem Header="Load Assignments">
+                    <DockPanel Margin="8">
+                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:TextBox Text="{Binding AssignTargetArea}" PlaceholderText="Area/Group Name" Width="150" Margin="0,0,8,0" />
+                                <ui:TextBox Text="{Binding NewPatternName}" PlaceholderText="Load Pattern" Width="130" Margin="0,0,8,0" />
+                                <ui:TextBox Text="{Binding AssignAreaValueKpa}" PlaceholderText="Value (kN/m²)" Width="110" Margin="0,0,8,0" />
+                                <ui:ToggleSwitch IsChecked="{Binding DryRunWrites}" OnContent="Dry-Run" OffContent="Apply" Margin="0,0,10,0" />
+                                <ui:Button Content="Assign Uniform Area Load" Appearance="Primary" Command="{Binding AssignAreaLoadCommand}" />
+                            </StackPanel>
+                        </ui:Card>
+                        <ui:TextBox Text="{Binding ActiveReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 6: Seismic Analysis -->
+                <TabItem Header="Seismic">
+                    <DockPanel Margin="8">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+                            <ui:Button Content="Extract ETABS Modal &amp; Drifts" Command="{Binding ExtractResultsCommand}" Margin="0,0,8,0" />
+                            <ui:Button Content="Run Multi-Code Seismic Audit" Appearance="Primary" Command="{Binding RunSeismicCheckCommand}" />
+                        </StackPanel>
+                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 7: Modal Analysis -->
+                <TabItem Header="Modal">
+                    <DockPanel Margin="8">
+                        <ui:Button DockPanel.Dock="Top" Content="Refresh Modal Participating Mass Ratios" Appearance="Primary" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                        <ui:DataGrid ItemsSource="{Binding ModalModes}" AutoGenerateColumns="True" IsReadOnly="True" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 8: Response Spectrum -->
+                <TabItem Header="Response Spectrum">
+                    <StackPanel Margin="12">
+                        <ui:Card Padding="14">
+                            <StackPanel>
+                                <ui:TextBlock Text="IS 1893 (Part 1):2016 Response Spectrum Scale Factor Calculator" FontTypography="BodyStrong" Margin="0,0,0,8" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <ui:TextBox Text="{Binding RsaZone}" PlaceholderText="Zone (II-V)" Width="90" Margin="0,0,8,0" />
+                                    <ui:TextBox Text="{Binding RsaImportance}" PlaceholderText="I" Width="80" Margin="0,0,8,0" />
+                                    <ui:TextBox Text="{Binding RsaR}" PlaceholderText="R" Width="80" Margin="0,0,8,0" />
+                                    <ui:TextBox Text="{Binding RsaDampingPct}" PlaceholderText="Damping %" Width="90" Margin="0,0,10,0" />
+                                    <ui:Button Content="Compute RSA Scale Factor" Appearance="Primary" Command="{Binding ComputeRsaCommand}" />
+                                </StackPanel>
+                                <ui:TextBlock Text="{Binding RsaOutput}" FontFamily="Consolas" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </ui:Card>
+                    </StackPanel>
+                </TabItem>
+
+                <!-- 9: Structural Results -->
+                <TabItem Header="Results">
+                    <Grid Margin="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <ui:Button Grid.Row="0" Content="Extract Story Drifts &amp; Base Reactions (SI)" Appearance="Primary" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                        <ui:DataGrid Grid.Row="1" ItemsSource="{Binding StoryDrifts}" AutoGenerateColumns="True" IsReadOnly="True" Margin="0,0,0,8" />
+                        <ui:DataGrid Grid.Row="2" ItemsSource="{Binding BaseReactions}" AutoGenerateColumns="True" IsReadOnly="True" />
+                    </Grid>
+                </TabItem>
+
+                <!-- 10: RCC Design -->
+                <TabItem Header="RCC Design">
+                    <DockPanel Margin="8">
+                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
+                            <WrapPanel>
+                                <ui:TextBox Text="{Binding RccB}" PlaceholderText="b (mm)" Width="80" Margin="0,0,6,6" ToolTip="Beam width b (mm)" />
+                                <ui:TextBox Text="{Binding RccD}" PlaceholderText="D (mm)" Width="80" Margin="0,0,6,6" ToolTip="Overall depth D (mm)" />
+                                <ui:TextBox Text="{Binding RccCover}" PlaceholderText="cov (mm)" Width="80" Margin="0,0,6,6" ToolTip="Effective cover (mm)" />
+                                <ui:TextBox Text="{Binding RccSpan}" PlaceholderText="L (m)" Width="75" Margin="0,0,6,6" ToolTip="Span (m)" />
+                                <ui:TextBox Text="{Binding RccFck}" PlaceholderText="fck (MPa)" Width="80" Margin="0,0,6,6" ToolTip="fck or f'c (MPa)" />
+                                <ui:TextBox Text="{Binding RccFy}" PlaceholderText="fy (MPa)" Width="80" Margin="0,0,6,6" ToolTip="Steel fy (MPa)" />
+                                <ui:TextBox Text="{Binding RccMu}" PlaceholderText="Mu (kN·m)" Width="90" Margin="0,0,6,6" ToolTip="Factored Mu (kN·m)" />
+                                <ui:TextBox Text="{Binding RccVu}" PlaceholderText="Vu (kN)" Width="85" Margin="0,0,10,6" ToolTip="Factored Vu (kN)" />
+                                <ui:Button Content="Run RCC Beam Check" Appearance="Primary" Command="{Binding RunRccBeamCommand}" Margin="0,0,0,6" />
+                            </WrapPanel>
+                        </ui:Card>
+                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 11: Steel Design -->
+                <TabItem Header="Steel Design">
+                    <DockPanel Margin="8">
+                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
+                            <WrapPanel>
+                                <ui:TextBox Text="{Binding SteelD}" PlaceholderText="D (mm)" Width="80" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelBf}" PlaceholderText="bf (mm)" Width="80" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelTf}" PlaceholderText="tf (mm)" Width="70" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelTw}" PlaceholderText="tw (mm)" Width="70" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelKlx}" PlaceholderText="KLx (m)" Width="75" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelKly}" PlaceholderText="KLy (m)" Width="75" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelFy}" PlaceholderText="Fy (MPa)" Width="80" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelP}" PlaceholderText="P (kN)" Width="80" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelV}" PlaceholderText="V (kN)" Width="80" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding SteelMx}" PlaceholderText="Mx (kN·m)" Width="85" Margin="0,0,10,6" />
+                                <ui:Button Content="Run Steel I-Section Check" Appearance="Primary" Command="{Binding RunSteelCheckCommand}" Margin="0,0,0,6" />
+                            </WrapPanel>
+                        </ui:Card>
+                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 12: Foundation Design -->
+                <TabItem Header="Foundation Design">
+                    <DockPanel Margin="8">
+                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
+                            <WrapPanel>
+                                <ui:TextBox Text="{Binding FndL}" PlaceholderText="L (m)" Width="75" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding FndB}" PlaceholderText="B (m)" Width="75" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding FndH}" PlaceholderText="H (mm)" Width="80" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding FndCol}" PlaceholderText="Col (m)" Width="75" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding FndSbc}" PlaceholderText="SBC (kPa)" Width="85" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding FndPserv}" PlaceholderText="P_s (kN)" Width="85" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding FndPult}" PlaceholderText="P_u (kN)" Width="85" Margin="0,0,6,6" />
+                                <ui:TextBox Text="{Binding FndKs}" PlaceholderText="ks (kN/m³)" Width="90" Margin="0,0,10,6" />
+                                <ui:Button Content="Run Footing Check" Appearance="Primary" Command="{Binding RunFootingCheckCommand}" Margin="0,0,0,6" />
+                            </WrapPanel>
+                        </ui:Card>
+                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                    </DockPanel>
+                </TabItem>
+
+                <!-- 13: Reports and Audit Trail -->
+                <TabItem Header="Reports &amp; Audit">
+                    <Grid Margin="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                            <ui:TextBlock DockPanel.Dock="Top" Text="Latest Engineering Calculation Report (Markdown)" FontTypography="BodyStrong" Margin="0,0,0,4" />
+                            <ui:TextBox Text="{Binding ActiveReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                        </DockPanel>
+                        <DockPanel Grid.Row="1">
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
+                                <ui:TextBlock Text="Operation Audit Trail" FontTypography="BodyStrong" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <ui:Button Content="Refresh Audit Log" Command="{Binding RefreshAuditCommand}" />
+                            </StackPanel>
+                            <ui:DataGrid ItemsSource="{Binding AuditEntries}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        </DockPanel>
+                    </Grid>
+                </TabItem>
+
+                <!-- 14: MCP Status & Configuration -->
+                <TabItem Header="MCP Config">
+                    <StackPanel Margin="12">
+                        <ui:Card Padding="14">
+                            <StackPanel>
+                                <ui:TextBlock Text="OptiStruct ETABS MCP Server (Standalone — Zero WPF Dependency)" FontTypography="Subtitle" Margin="0,0,0,8" />
+                                <ui:TextBlock Text="The MCP server (optistruct-etabs-mcp.exe) runs completely independently of this WPF dashboard, sharing OptiStruct.Core, OptiStruct.Application, OptiStruct.Engineering, and OptiStruct.Etabs. All modifying tools support dry_run previews and write to the unified audit log." TextWrapping="Wrap" Appearance="Secondary" Margin="0,0,0,12" />
+                                <ui:TextBox Text="{Binding McpConfigSnippet, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="12" Height="160" />
+                            </StackPanel>
+                        </ui:Card>
+                    </StackPanel>
+                </TabItem>
+            </TabControl>
+        </Grid>
+
+        <!-- Status Footer -->
+        <Border Grid.Row="3" Padding="14,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <DockPanel>
+                <ui:TextBlock Text="{Binding StatusMessage}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                <ui:TextBlock DockPanel.Dock="Right" Text="OptiStruct ETABS v1.0 • Independent Engineering Libraries + Native CSI Plugin + MCP" Appearance="Secondary" FontSize="11" HorizontalAlignment="Right" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

@@ -71,7 +71,7 @@ public sealed partial class EtabsToolHandlers
 
             CheckRet(_etabs.InvokeCom("RespCombo", "Add", new object?[] { name, comboType }), "RespCombo.Add");
             for (int i = 0; i < names.Count; i++)
-                CheckRet(_etabs.InvokeCom("RespCombo", "SetCaseList", new object?[] { name, 0, names[i], factors[i] }), $"RespCombo.SetCaseList({name}, {names[i]})");
+                CheckRet(_etabs.InvokeCom("RespCombo", "SetCaseList", new object?[] { name, 0, names[i], factors[i] }, new[] { 1 }), $"RespCombo.SetCaseList({name}, {names[i]})");
 
             return Ok(new { name, items = names.Count }, $"Load combo '{name}' defined.");
         }
@@ -208,7 +208,7 @@ public sealed partial class EtabsToolHandlers
         try
         {
             EnsureConnected();
-            int it = EtabsConstants.ItemTypes.GetValueOrDefault(itemType, 0);
+            int it = EtabsConstants.ItemTypesElm.GetValueOrDefault(itemType, 0);
             object?[] args =
             {
                 name, it, 0,
@@ -244,7 +244,7 @@ public sealed partial class EtabsToolHandlers
         try
         {
             EnsureConnected();
-            int it = EtabsConstants.ItemTypes.GetValueOrDefault(itemType, 0);
+            int it = EtabsConstants.ItemTypesElm.GetValueOrDefault(itemType, 0);
             object?[] args =
             {
                 name, it, 0,
@@ -278,7 +278,7 @@ public sealed partial class EtabsToolHandlers
         try
         {
             EnsureConnected();
-            int it = EtabsConstants.ItemTypes.GetValueOrDefault(itemType, 0);
+            int it = EtabsConstants.ItemTypesElm.GetValueOrDefault(itemType, 0);
             object?[] args =
             {
                 name, it, 0,
@@ -522,15 +522,40 @@ public sealed partial class EtabsToolHandlers
 
         const double g = 9.80665;
         double sf = (z * importanceFactor * g) / (2.0 * responseReduction);
-        double dampFactor = dampingRatio switch { <= 0.021 => 1.40, <= 0.055 => 1.00, <= 0.075 => 0.90, _ => 0.80 };
+        // IS 1893 (Part 1):2016 Table 3 piecewise-linear damping multiplying factor
+        double pct = dampingRatio * 100.0;
+        double dampFactor = InterpolateIs1893DampingFactor(pct);
         double sfDamped = sf * dampFactor;
 
         return Ok(new
         {
-            is1893_parameters = new { zone = zone.ToUpperInvariant(), Z_zone_factor = z, I_importance = importanceFactor, R_response_reduction = responseReduction, soil_type = soilType, structure_type = structureType, damping_ratio = dampingRatio, damping_correction = dampFactor },
+            applied_to_model = false,
+            note = "Calculation-only helper: does not modify ETABS load cases directly. Use etabs_define_response_spectrum or optistruct_assign_rsa_scale to apply verified scale factors.",
+            is1893_parameters = new { zone = zone.ToUpperInvariant(), Z_zone_factor = z, I_importance = importanceFactor, R_response_reduction = responseReduction, soil_type = soilType, structure_type = structureType, damping_ratio = dampingRatio, damping_correction = Math.Round(dampFactor, 4), damping_basis = "IS 1893 (Part 1):2016 Table 3 linear interpolation" },
             scale_factor = new { formula = "SF = Z * I * g / (2R)", value_5pct_damp = Math.Round(sf, 4), value_corrected = Math.Round(sfDamped, 4), units = applyScaleToRsa ? "m/s^2 (kN_m_C)" : "ft/s^2 (use value / 0.3048)" },
             load_cases = new { EQX = loadCaseX, EQY = loadCaseY, modal_case = modalCase }
-        }, $"IS 1893:2016 Zone {zone.ToUpperInvariant()} — Z={z}, I={importanceFactor}, R={responseReduction}. Scale factor = {Math.Round(sfDamped, 4)} m/s^2.");
+        }, $"IS 1893:2016 Zone {zone.ToUpperInvariant()} — Z={z}, I={importanceFactor}, R={responseReduction}. Calculated scale factor = {Math.Round(sfDamped, 4)} m/s^2 (not written to ETABS).");
+    }
+
+    private static double InterpolateIs1893DampingFactor(double dampingPercent)
+    {
+        // IS 1893 (Part 1):2016 Table 3: multiplying factors for damping percentages
+        (double pct, double f)[] table =
+        {
+            (0.0, 3.20), (2.0, 1.40), (5.0, 1.00), (7.0, 0.90),
+            (10.0, 0.80), (15.0, 0.70), (20.0, 0.60), (25.0, 0.55), (30.0, 0.50)
+        };
+        if (dampingPercent <= table[0].pct) return table[0].f;
+        if (dampingPercent >= table[^1].pct) return table[^1].f;
+        for (int i = 0; i < table.Length - 1; i++)
+        {
+            if (dampingPercent <= table[i + 1].pct)
+            {
+                double t = (dampingPercent - table[i].pct) / (table[i + 1].pct - table[i].pct);
+                return table[i].f + t * (table[i + 1].f - table[i].f);
+            }
+        }
+        return 1.00;
     }
 
     public string CheckIs1893Drift(string loadCaseX, string loadCaseY, IReadOnlyDictionary<string, double>? storyHeightsM = null)

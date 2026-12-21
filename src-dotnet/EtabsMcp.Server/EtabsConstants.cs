@@ -23,7 +23,18 @@ public static class EtabsConstants
     public static readonly IReadOnlyDictionary<string, int> ItemTypes =
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {
-            ["Object"] = 0, ["Group"] = 1, ["SelectedObjects"] = 2,
+            ["Object"] = 0, ["Objects"] = 0, ["Group"] = 1, ["SelectedObjects"] = 2,
+        };
+
+    // Verified against ETABSv1.dll eItemTypeElm (required by cAnalysisResults methods):
+    // ObjectElm = 0, Element = 1, GroupElm = 2, SelectionElm = 3.
+    public static readonly IReadOnlyDictionary<string, int> ItemTypesElm =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Object"] = 0, ["ObjectElm"] = 0,
+            ["Element"] = 1,
+            ["Group"] = 2, ["GroupElm"] = 2,
+            ["SelectedObjects"] = 3, ["SelectionElm"] = 3,
         };
 
     public static readonly IReadOnlyDictionary<string, int> MaterialTypes =
