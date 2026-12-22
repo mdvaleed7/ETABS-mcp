@@ -23,7 +23,7 @@ public static class FluentThemeInjector
         if (System.Windows.Application.Current is not null)
         {
             try { ApplicationThemeManager.Apply(theme); }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"[OptiStruct] ApplicationThemeManager.Apply({theme}) skipped: {ex.Message}"); }
         }
     }
 }

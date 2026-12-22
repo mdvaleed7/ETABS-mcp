@@ -23,4 +23,4 @@ Verified every remaining tool module directly against `ETABSv1.dll` (ETABS 24):
 - **`model_geometry.py`**: Switched all tools to `check_com_ret`, fixed `AreaObj.AddByCoord` 4-ref tuple extraction, and replaced nonexistent `PointObj.Delete` with `PointObj.DeleteSpecialPoint`.
 - **`properties.py`**: Replaced nonexistent `PropArea.SetShell_1` with verified `PropArea.SetSlab`/`SetWall`, fixed `eShellType.Membrane = 3` (was `5`), fixed `PropMaterial.GetMaterial` 4-ref call, and explicitly documented `cPropRebar` as read-only in ETABS OAPI.
 - **`selection.py` & `stories_grids.py` & `model_control.py`**: Fixed `GroupDef.SetGroup` (13 args), `Story.GetStories_2`/`SetStories_2` (`BaseElevation` first, `color[]` last), and `GridSys.SetGridSysCartesian_1` (31 args).
-- Updated `.github/workflows/shutdown.yml` to run on both `push` and `pull_request`; added `tests/test_comtypes_all_tools.py`.
+- Updated `.github/workflows/shutdown.yml` (subsequently renamed to `.github/workflows/ci.yml`) to run on both `push` and `pull_request`; added `tests/test_comtypes_all_tools.py`.

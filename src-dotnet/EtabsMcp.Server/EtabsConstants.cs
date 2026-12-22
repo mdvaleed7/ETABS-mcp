@@ -1,137 +1,35 @@
+using OptiStruct.Core.Interop;
+
 namespace EtabsMcp.Server;
 
 /// <summary>
-/// Verified CSI ETABS OAPI enumerations and structural code presets (ETABSv1.dll v22/v23/v24,
-/// ACI 318-19, IS 456:2000, IS 1893:2016, and IS 16700:2023).
+/// Compatibility facade delegating canonical CSI ETABS / SAFE OAPI enumerations to
+/// <see cref="CsiOapiConstants"/> in OptiStruct.Core alongside structural modifier presets.
 /// </summary>
 public static class EtabsConstants
 {
-    public const double Is1893DriftLimit = 0.004;
+    public const double Is1893DriftLimit = CsiOapiConstants.Is1893DriftLimit;
 
-    public static readonly IReadOnlyDictionary<string, int> Units =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["lb_in_F"] = 1, ["lb_ft_F"] = 2, ["kip_in_F"] = 3, ["kip_ft_F"] = 4,
-            ["kN_mm_C"] = 5, ["kN_m_C"] = 6, ["kgf_mm_C"] = 7, ["kgf_m_C"] = 8,
-            ["N_mm_C"] = 9, ["N_m_C"] = 10, ["Ton_mm_C"] = 11, ["Ton_m_C"] = 12,
-            ["kN_cm_C"] = 13, ["kgf_cm_C"] = 14, ["N_cm_C"] = 15, ["Ton_cm_C"] = 16,
-        };
-
-    public static readonly IReadOnlyDictionary<int, string> UnitsReverse =
-        Units.ToDictionary(kv => kv.Value, kv => kv.Key);
-
-    public static readonly IReadOnlyDictionary<string, int> ItemTypes =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Object"] = 0, ["Objects"] = 0, ["Group"] = 1, ["SelectedObjects"] = 2,
-        };
-
-    // Verified against ETABSv1.dll eItemTypeElm (required by cAnalysisResults methods):
-    // ObjectElm = 0, Element = 1, GroupElm = 2, SelectionElm = 3.
-    public static readonly IReadOnlyDictionary<string, int> ItemTypesElm =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Object"] = 0, ["ObjectElm"] = 0,
-            ["Element"] = 1,
-            ["Group"] = 2, ["GroupElm"] = 2,
-            ["SelectedObjects"] = 3, ["SelectionElm"] = 3,
-        };
-
-    public static readonly IReadOnlyDictionary<string, int> MaterialTypes =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Steel"] = 1, ["Concrete"] = 2, ["NoDesign"] = 3, ["Aluminum"] = 4,
-            ["ColdFormed"] = 5, ["Rebar"] = 6, ["Tendon"] = 7, ["Masonry"] = 8,
-        };
-
-    public static readonly IReadOnlyDictionary<int, string> MaterialTypesReverse =
-        MaterialTypes.ToDictionary(kv => kv.Value, kv => kv.Key);
-
-    // Verified against ETABSv1.dll & SAFEv1.dll: Membrane = 3 (NOT 5)
-    public static readonly IReadOnlyDictionary<string, int> ShellTypes =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Shell-Thin"] = 1, ["ShellThin"] = 1,
-            ["Shell-Thick"] = 2, ["ShellThick"] = 2,
-            ["Membrane"] = 3,
-            ["Shell-Layered"] = 6, ["Layered"] = 6,
-        };
-
-    public static readonly IReadOnlyDictionary<int, string> ShellTypesReverse =
-        new Dictionary<int, string>
-        {
-            [1] = "Shell-Thin", [2] = "Shell-Thick", [3] = "Membrane", [6] = "Shell-Layered"
-        };
-
-    // Verified against SAFEv1.dll eSlabType: Slab=0, Drop=1, Stiff_DO_NOT_USE=2, Ribbed=3, Waffle=4, Mat=5, Footing=6
-    public static readonly IReadOnlyDictionary<string, int> SlabTypes =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Slab"] = 0, ["Drop"] = 1, ["Stiff"] = 2, ["Ribbed"] = 3,
-            ["Waffle"] = 4, ["Mat"] = 5, ["Raft"] = 5, ["Footing"] = 6,
-        };
-
-    public static readonly IReadOnlyDictionary<int, string> SlabTypesReverse =
-        new Dictionary<int, string>
-        {
-            [0] = "Slab", [1] = "Drop", [2] = "Stiff", [3] = "Ribbed",
-            [4] = "Waffle", [5] = "Mat", [6] = "Footing"
-        };
-
-    // Verified against official CSI OAPI documentation for PropAreaSpring.SetAreaSpringProp & PropLineSpring.SetLineSpringProp:
-    // NonlinearOption: 0 = Linear (Tension & Compression), 1 = Compression Only, 2 = Tension Only
-    public static readonly IReadOnlyDictionary<string, int> SpringNonlinearOptions =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Linear"] = 0,
-            ["None"] = 0,
-            ["CompressionOnly"] = 1,
-            ["Compression-Only"] = 1,
-            ["Compression"] = 1,
-            ["TensionOnly"] = 2,
-            ["Tension-Only"] = 2,
-            ["Tension"] = 2,
-        };
-
-    public static readonly IReadOnlyDictionary<int, string> SpringNonlinearOptionsReverse =
-        new Dictionary<int, string>
-        {
-            [0] = "Linear", [1] = "CompressionOnly", [2] = "TensionOnly"
-        };
-
-    public static readonly IReadOnlyDictionary<string, int> LoadPatternTypes =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Dead"] = 1, ["SuperDead"] = 2, ["Live"] = 3, ["ReduceLive"] = 4,
-            ["Quake"] = 5, ["Wind"] = 6, ["Snow"] = 7, ["Other"] = 8,
-            ["Move"] = 9, ["Temperature"] = 10, ["RoofLive"] = 11, ["Notional"] = 12,
-            ["PatternLive"] = 13, ["Wave"] = 14, ["Braking"] = 15, ["Centrifugal"] = 16,
-            ["Friction"] = 17, ["Ice"] = 18, ["WindOnLiveLoad"] = 19, ["HorizPress"] = 20,
-            ["VertPress"] = 21, ["Proof"] = 22, ["Rain"] = 23, ["Dust"] = 24, ["Special"] = 25,
-            // Additional CSI SAFE foundation & post-tensioning load patterns (verified from SAFEv1.dll eLoadPatternType)
-            ["HorizontalEarthPressure"] = 20, ["VerticalEarthPressure"] = 21, ["EarthSurcharge"] = 22,
-            ["Settlement"] = 27, ["Shrinkage"] = 28, ["Creep"] = 29, ["WaterloadPressure"] = 30,
-            ["LiveLoadSurcharge"] = 31, ["Prestress"] = 34, ["Hyperstatic"] = 35, ["Buoyancy"] = 36,
-            ["Bouyancy"] = 36, ["PassiveEarthPressure"] = 44, ["ActiveEarthPressure"] = 45,
-        };
+    public static readonly IReadOnlyDictionary<string, int> Units = CsiOapiConstants.Units;
+    public static readonly IReadOnlyDictionary<int, string> UnitsReverse = CsiOapiConstants.UnitsReverse;
+    public static readonly IReadOnlyDictionary<string, int> ItemTypes = CsiOapiConstants.ItemTypes;
+    public static readonly IReadOnlyDictionary<string, int> ItemTypesElm = CsiOapiConstants.ItemTypesElm;
+    public static readonly IReadOnlyDictionary<string, int> MaterialTypes = CsiOapiConstants.MaterialTypes;
+    public static readonly IReadOnlyDictionary<int, string> MaterialTypesReverse = CsiOapiConstants.MaterialTypesReverse;
+    public static readonly IReadOnlyDictionary<string, int> ShellTypes = CsiOapiConstants.ShellTypes;
+    public static readonly IReadOnlyDictionary<int, string> ShellTypesReverse = CsiOapiConstants.ShellTypesReverse;
+    public static readonly IReadOnlyDictionary<string, int> SlabTypes = CsiOapiConstants.SlabTypes;
+    public static readonly IReadOnlyDictionary<int, string> SlabTypesReverse = CsiOapiConstants.SlabTypesReverse;
+    public static readonly IReadOnlyDictionary<string, int> SpringNonlinearOptions = CsiOapiConstants.SpringNonlinearOptions;
+    public static readonly IReadOnlyDictionary<int, string> SpringNonlinearOptionsReverse = CsiOapiConstants.SpringNonlinearOptionsReverse;
+    public static readonly IReadOnlyDictionary<string, int> LoadPatternTypes = CsiOapiConstants.LoadPatternTypes;
+    public static readonly IReadOnlyDictionary<int, string> AnalysisStatusNames = CsiOapiConstants.AnalysisStatusNames;
+    public static readonly IReadOnlyDictionary<int, string> ObjectTypeNames = CsiOapiConstants.ObjectTypeNames;
 
     public static readonly IReadOnlyDictionary<string, double> Is1893ZoneFactors =
         new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
         {
             ["II"] = 0.10, ["III"] = 0.16, ["IV"] = 0.24, ["V"] = 0.36,
-        };
-
-    public static readonly IReadOnlyDictionary<int, string> AnalysisStatusNames =
-        new Dictionary<int, string>
-        {
-            [1] = "Not Run", [2] = "Could Not Start", [3] = "Not Finished", [4] = "Finished"
-        };
-
-    public static readonly IReadOnlyDictionary<int, string> ObjectTypeNames =
-        new Dictionary<int, string>
-        {
-            [1] = "Point", [2] = "Frame", [3] = "Cable", [4] = "Tendon",
-            [5] = "Area", [6] = "Solid", [7] = "Link"
         };
 
     // Official ETABS FrameObj.SetModifiers 8-element layout:

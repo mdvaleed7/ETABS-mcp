@@ -622,31 +622,11 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         return InvokeCom(interfacePath, methodName, arguments);
     }
 
-    public static string[] ToStringArray(object? raw) => raw switch
-    {
-        string[] sa => sa,
-        Array arr => arr.Cast<object?>().Select(x => Convert.ToString(x) ?? "").ToArray(),
-        _ => Array.Empty<string>()
-    };
+    public static string[] ToStringArray(object? raw) => OptiStruct.Core.Interop.ComValueHelpers.ToStringArray(raw);
 
-    public static double[] ToDoubleArray(object? raw) => raw switch
-    {
-        double[] da => da,
-        Array arr => arr.Cast<object?>().Select(x => Convert.ToDouble(x, CultureInfo.InvariantCulture)).ToArray(),
-        _ => Array.Empty<double>()
-    };
+    public static double[] ToDoubleArray(object? raw) => OptiStruct.Core.Interop.ComValueHelpers.ToDoubleArray(raw);
 
-    public static int[] ToIntArray(object? raw) => raw switch
-    {
-        int[] ia => ia,
-        Array arr => arr.Cast<object?>().Select(x => Convert.ToInt32(x, CultureInfo.InvariantCulture)).ToArray(),
-        _ => Array.Empty<int>()
-    };
+    public static int[] ToIntArray(object? raw) => OptiStruct.Core.Interop.ComValueHelpers.ToIntArray(raw);
 
-    public static bool[] ToBoolArray(object? raw) => raw switch
-    {
-        bool[] ba => ba,
-        Array arr => arr.Cast<object?>().Select(x => Convert.ToBoolean(x, CultureInfo.InvariantCulture)).ToArray(),
-        _ => Array.Empty<bool>()
-    };
+    public static bool[] ToBoolArray(object? raw) => OptiStruct.Core.Interop.ComValueHelpers.ToBoolArray(raw);
 }

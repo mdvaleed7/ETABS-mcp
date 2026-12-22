@@ -349,6 +349,22 @@ public class GatewayAndMcpTests
     }
 
     [Fact]
+    public void SharedCsiOapiConstants_And_ComValueHelpers_Are_SingleSource_And_Verified()
+    {
+        Assert.Same(OptiStruct.Core.Interop.CsiOapiConstants.LoadPatternTypes, EtabsConstants.LoadPatternTypes);
+        Assert.Same(OptiStruct.Core.Interop.CsiOapiConstants.MaterialTypes, EtabsConstants.MaterialTypes);
+        Assert.Same(OptiStruct.Core.Interop.CsiOapiConstants.ShellTypes, EtabsConstants.ShellTypes);
+        Assert.Equal(39, OptiStruct.Core.Interop.CsiOapiConstants.LoadPatternTypes["Construction"]);
+        Assert.Equal(9, OptiStruct.Core.Interop.CsiOapiConstants.MaterialTypes["Soil"]);
+        Assert.Equal("Buoyancy", OptiStruct.Core.Interop.CsiOapiConstants.LoadPatternTypesReverse[36]);
+        Assert.Equal(new[] { "A", "B" }, ComEtabsAdapter.ToStringArray(new object[] { "A", "B" }));
+        Assert.Equal(new[] { 1.5, 2.5 }, ComEtabsAdapter.ToDoubleArray(new object[] { "1.5", 2.5 }));
+        Assert.Equal(2, OptiStruct.Core.Interop.ComValueHelpers.ParseItemTypeElm("Group"));
+        Assert.Equal(3, OptiStruct.Core.Interop.ComValueHelpers.ParseItemTypeElm("SelectionElm"));
+        Assert.Equal(2, OptiStruct.Core.Interop.ComValueHelpers.ParseItemType("Selected"));
+    }
+
+    [Fact]
     public async Task LiveEtabsIntegration_Guarded_By_Environment_Variable()
     {
         // Mock tests are strictly separated from live ETABS COM integration tests.

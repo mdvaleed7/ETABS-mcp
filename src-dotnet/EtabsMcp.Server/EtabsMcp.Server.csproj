@@ -7,4 +7,7 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\OptiStruct.Core\OptiStruct.Core.csproj" />
+  </ItemGroup>
 </Project>

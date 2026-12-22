@@ -41,7 +41,7 @@ public sealed class cPlugin : cPluginContract
         {
             if (Interlocked.Exchange(ref finishedFlag, 1) != 0) return;
             try { callback?.Finish(code); }
-            catch { /* Guard against host teardown race */ }
+            catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"[OptiStruct.CsiPlugin] ISapPlugin.Finish({code}) warning during host teardown: {ex.Message}"); }
         }
 
         ServiceProvider? services = null;
@@ -61,14 +61,15 @@ public sealed class cPlugin : cPluginContract
             window.Closed += (_, _) =>
             {
                 try { services.Dispose(); }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"[OptiStruct.CsiPlugin] ServiceProvider.Dispose warning on close: {ex.Message}"); }
                 FinishOnce(0);
             };
             window.Show();
         }
         catch (Exception ex)
         {
-            try { services?.Dispose(); } catch { }
+            try { services?.Dispose(); }
+            catch (Exception disposeEx) { System.Diagnostics.Trace.WriteLine($"[OptiStruct.CsiPlugin] ServiceProvider.Dispose warning on error: {disposeEx.Message}"); }
             MessageBox.Show(
                 $"OptiStruct ETABS plugin failed to launch:\n{ex.Message}",
                 "OptiStruct ETABS Plugin Error",

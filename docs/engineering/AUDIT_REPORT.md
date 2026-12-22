@@ -14,7 +14,7 @@
   1. `src-dotnet/EtabsMcp.Server` (`net8.0`, Exe `etabs-mcp`, `TreatWarningsAsErrors=true`) — 77 ETABS MCP tools + 61 CSI SAFE MCP tools + WPF-UI plugin scaffolder + client installer.
   2. `src-dotnet/SafeMcp.Server` (`net8.0`, Exe `safe-mcp`) — standalone CSI SAFE MCP wrapper.
   3. `src-dotnet/EtabsMcp.Tests` (`net8.0`, xUnit 2.9.2) — **17/17 passing** baseline unit tests.
-- **CI:** `.github/workflows/shutdown.yml` runs `dotnet test src-dotnet/EtabsMcp.sln -c Release` on `windows-latest`.
+- **CI:** `.github/workflows/ci.yml` (renamed from `shutdown.yml`) runs `dotnet test OptiStruct.ETABS.sln -c Release --nologo` on `windows-latest`.
 
 ---
 
@@ -31,7 +31,7 @@
 | **AUD-07** | **P1 — High** | `src-dotnet/EtabsMcp.Server/EtabsToolHandlers*.cs` | **Missing Units on Numeric MCP Outputs & Imperial Defaults.** Displacements, reactions, frame forces, coordinates, and stories are returned as bare numbers without declaring the active ETABS display units (`kN_m_C`, `kN_mm_C`, etc.); `NewModel` defaults to `kip_ft_F` and `DefineFrameSection` defaults to `24x12` inches. | Build centralized SI unit conversion (`OptiStruct.Core.Units`) and include explicit `units` metadata on every numerical MCP payload and engineering result. |
 | **AUD-08** | **P1 — High** | `src-dotnet/EtabsMcp.Server/McpStdioServer.cs` | **No Dry-Run Preview, No Write Audit Log, No Read-Only vs. Write Classification.** Modifying and destructive tools (`delete_object`, `delete_results`, `close_model`, `apply_table_edits`, `assign_*`, `define_*`) lack read-only/write metadata, model-lock pre-checks, dry-run preview support, and persistent audit logging. | Implement `IAuditLogger` + `DryRun` preview support across `OptiStruct.Application`, `OptiStruct.Etabs`, and `OptiStruct.MCP`, attach explicit `operationMode` (`read_only` vs `modifies_model`) and `units` to all OptiStruct MCP tool responses, and block destructive operations unless explicitly confirmed (and never expose `ApplicationExit`). |
 | **AUD-09** | **P1 — High** | `src-dotnet/EtabsMcp.Server/McpStdioServer.cs` | **Missing Core Structural Inspection, Shell Results, Disconnect & Engineering QA Tools.** No `disconnect` tool, no readback of assigned joint/frame/area loads, no shell force/stress extraction (`AreaForceShell` / `AreaStressShell`), no Model QA engine, and no independent RCC/Steel/Foundation/Seismic design check tools. | Implement full readback & shell extraction in `OptiStruct.Etabs`, independent multi-code engines (IS/BIS, ACI/AISC, Eurocode) in `OptiStruct.Engineering`, and expose all structured tool groups in `OptiStruct.MCP`. |
-| **AUD-10** | **P2 — Medium** | `.github/workflows/shutdown.yml` | Misleading workflow filename (`shutdown.yml`) covering only legacy `EtabsMcp.sln`. | Update CI workflow to build and test the complete `OptiStruct.ETABS.sln` (all unit, engineering benchmark, mock API adapter, and MCP schema tests) cleanly on `windows-latest` without requiring proprietary `ETABSv1.dll`. |
+| **AUD-10** | **P2 — Medium (Resolved)** | `.github/workflows/ci.yml` | Misleading workflow filename (`shutdown.yml`) covering only legacy `EtabsMcp.sln`. | Renamed to `.github/workflows/ci.yml` and updated to build and test the complete `OptiStruct.ETABS.sln` (all 11 projects) cleanly on `windows-latest` without requiring proprietary `ETABSv1.dll`. |
 
 ---
 

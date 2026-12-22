@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using OptiStruct.Application.Audit;
 using OptiStruct.Application.Commands;
 using OptiStruct.Application.Interfaces;
+using OptiStruct.Core.Interop;
 using OptiStruct.Core.Models;
 using OptiStruct.Core.Units;
 using OptiStruct.Core.Validation;
@@ -20,40 +21,12 @@ namespace OptiStruct.Etabs.Gateway;
 /// </summary>
 public sealed class EtabsApiGateway : IEtabsGateway
 {
-    private static readonly IReadOnlyDictionary<string, int> LoadPatternTypeMap =
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Dead"] = 1, ["SuperDead"] = 2, ["Live"] = 3, ["ReduceLive"] = 4,
-            ["Quake"] = 5, ["Wind"] = 6, ["Snow"] = 7, ["Other"] = 8,
-            ["Temperature"] = 10, ["RoofLive"] = 11, ["Notional"] = 12,
-            ["Construction"] = 39
-        };
-
-    private static readonly IReadOnlyDictionary<int, string> LoadPatternTypeReverse =
-        LoadPatternTypeMap.ToDictionary(kv => kv.Value, kv => kv.Key);
-
-    private static readonly IReadOnlyDictionary<int, string> MaterialTypeNames = new Dictionary<int, string>
-    {
-        [1] = "Steel", [2] = "Concrete", [3] = "NoDesign", [4] = "Aluminum",
-        [5] = "ColdFormed", [6] = "Rebar", [7] = "Tendon", [8] = "Masonry", [9] = "Soil"
-    };
-
-    private static readonly IReadOnlyDictionary<int, string> CaseTypeNames = new Dictionary<int, string>
-    {
-        [1] = "LinearStatic", [2] = "NonlinearStatic", [3] = "Modal", [4] = "ResponseSpectrum",
-        [5] = "LinearHistory", [6] = "NonlinearHistory", [7] = "LinearDynamic", [8] = "NonlinearDynamic",
-        [9] = "MovingLoad", [10] = "Buckling", [13] = "LinearStaticMultiStep", [14] = "HyperStatic"
-    };
-
-    private static readonly IReadOnlyDictionary<int, string> AnalysisStatusNames = new Dictionary<int, string>
-    {
-        [1] = "Not Run", [2] = "Could Not Start", [3] = "Not Finished", [4] = "Finished"
-    };
-
-    private static readonly IReadOnlyDictionary<int, string> ShellTypeNames = new Dictionary<int, string>
-    {
-        [1] = "Shell-Thin", [2] = "Shell-Thick", [3] = "Membrane", [6] = "Shell-Layered"
-    };
+    private static readonly IReadOnlyDictionary<string, int> LoadPatternTypeMap = CsiOapiConstants.LoadPatternTypes;
+    private static readonly IReadOnlyDictionary<int, string> LoadPatternTypeReverse = CsiOapiConstants.LoadPatternTypesReverse;
+    private static readonly IReadOnlyDictionary<int, string> MaterialTypeNames = CsiOapiConstants.MaterialTypesReverse;
+    private static readonly IReadOnlyDictionary<int, string> CaseTypeNames = CsiOapiConstants.CaseTypeNames;
+    private static readonly IReadOnlyDictionary<int, string> AnalysisStatusNames = CsiOapiConstants.AnalysisStatusNames;
+    private static readonly IReadOnlyDictionary<int, string> ShellTypeNames = CsiOapiConstants.ShellTypesReverse;
 
     private readonly ICsiComTransport _transport;
     private readonly IAuditLogger _audit;
@@ -1326,20 +1299,9 @@ public sealed class EtabsApiGateway : IEtabsGateway
         return ToStrings(args[1]);
     }
 
-    private static int ParseItemType(string itemType) => itemType.Trim().ToLowerInvariant() switch
-    {
-        "group" => 1,
-        "selectedobjects" or "selected" => 2,
-        _ => 0
-    };
+    private static int ParseItemType(string itemType) => ComValueHelpers.ParseItemType(itemType);
 
-    private static int ParseItemTypeElm(string itemTypeElm) => itemTypeElm.Trim().ToLowerInvariant() switch
-    {
-        "element" => 1,
-        "group" or "groupelm" => 2,
-        "selectedobjects" or "selectionelm" or "selected" => 3,
-        _ => 0
-    };
+    private static int ParseItemTypeElm(string itemTypeElm) => ComValueHelpers.ParseItemTypeElm(itemTypeElm);
 
     private static void CheckRet(object? raw, string op)
     {
@@ -1348,12 +1310,12 @@ public sealed class EtabsApiGateway : IEtabsGateway
             throw new InvalidOperationException($"ETABS API call {op} failed with return code {code}.");
     }
 
-    private static int ToInt(object? v) => Convert.ToInt32(v ?? 0, CultureInfo.InvariantCulture);
-    private static double ToDouble(object? v) => Convert.ToDouble(v ?? 0.0, CultureInfo.InvariantCulture);
-    private static string[] ToStrings(object? v) => v is string[] s ? s : (v is Array a ? a.Cast<object?>().Select(x => Convert.ToString(x) ?? "").ToArray() : Array.Empty<string>());
-    private static double[] ToDoubles(object? v) => v is double[] d ? d : (v is Array a ? a.Cast<object?>().Select(ToDouble).ToArray() : Array.Empty<double>());
-    private static int[] ToInts(object? v) => v is int[] i ? i : (v is Array a ? a.Cast<object?>().Select(ToInt).ToArray() : Array.Empty<int>());
-    private static bool[] ToBools(object? v) => v is bool[] b ? b : (v is Array a ? a.Cast<object?>().Select(x => Convert.ToBoolean(x, CultureInfo.InvariantCulture)).ToArray() : Array.Empty<bool>());
+    private static int ToInt(object? v) => ComValueHelpers.ToInt(v);
+    private static double ToDouble(object? v) => ComValueHelpers.ToDouble(v);
+    private static string[] ToStrings(object? v) => ComValueHelpers.ToStringArray(v);
+    private static double[] ToDoubles(object? v) => ComValueHelpers.ToDoubleArray(v);
+    private static int[] ToInts(object? v) => ComValueHelpers.ToIntArray(v);
+    private static bool[] ToBools(object? v) => ComValueHelpers.ToBoolArray(v);
 
     public void Dispose() => _transport.Dispose();
 }
