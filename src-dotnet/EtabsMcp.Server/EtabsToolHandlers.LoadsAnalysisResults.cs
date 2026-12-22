@@ -134,8 +134,34 @@ public sealed partial class EtabsToolHandlers
         try
         {
             EnsureConnected();
+            object?[] flags = { 0, Array.Empty<string>(), Array.Empty<bool>() };
+            CheckRet(_etabs.InvokeCom("Analyze", "GetRunCaseFlag", flags, new[] { 0, 1, 2 }), "Analyze.GetRunCaseFlag");
+            int flagCount = Convert.ToInt32(flags[0], CultureInfo.InvariantCulture);
+            if (flagCount <= 0 || flags[1] is not string[] caseNames || flags[2] is not bool[] runFlags ||
+                caseNames.Length != flagCount || runFlags.Length != flagCount ||
+                caseNames.Any(string.IsNullOrWhiteSpace) || caseNames.Distinct(StringComparer.Ordinal).Count() != flagCount)
+                return Err("ETABS did not provide a complete analysis run-case selection. Analysis was not started.");
+
+            var requested = caseNames.Where((_, index) => runFlags[index]).ToArray();
+            if (requested.Length == 0)
+                return Err("No ETABS analysis cases are selected to run. Analysis was not started.");
+
             CheckRet(_etabs.InvokeCom("Analyze", "RunAnalysis", Array.Empty<object?>()), "Analyze.RunAnalysis");
-            return Ok(new { completed = true }, "Analysis completed successfully.");
+            var statuses = ReadAnalysisStatus();
+            var byName = statuses.ToDictionary(item => item.case_name, StringComparer.Ordinal);
+            var outcome = requested.Select(name =>
+            {
+                var hasStatus = byName.TryGetValue(name, out var item);
+                return new { case_name = name, status_code = hasStatus ? (int?)item.status_code : null,
+                    status = hasStatus ? AnalysisStatusLabel(item.status_code) : "Missing" };
+            }).ToArray();
+            var evidence = new { completed = outcome.All(item => item.status_code == 4),
+                api_return_code = 0, requested_cases = outcome };
+            return evidence.completed
+                ? Ok(evidence, $"ETABS reports all {outcome.Length} requested analysis case(s) finished.")
+                : System.Text.Json.JsonSerializer.Serialize(new { status = "error",
+                    error = "ETABS returned success from RunAnalysis, but one or more requested cases have not finished. Do not use results.",
+                    data = evidence });
         }
         catch (Exception ex) { return Err(ex.Message, "Make sure the model is saved before running analysis."); }
     }
@@ -145,19 +171,29 @@ public sealed partial class EtabsToolHandlers
         try
         {
             EnsureConnected();
-            object?[] args = { 0, Array.Empty<string>(), Array.Empty<int>() };
-            CheckRet(_etabs.InvokeCom("Analyze", "GetCaseStatus", args, new[] { 0, 1, 2 }), "Analyze.GetCaseStatus");
-            var names = ComEtabsAdapter.ToStringArray(args[1]);
-            var stats = ComEtabsAdapter.ToIntArray(args[2]);
-            var cases = names.Select((nm, i) => new
-            {
-                @case = nm,
-                status = i < stats.Length ? EtabsConstants.AnalysisStatusNames.GetValueOrDefault(stats[i], "Unknown") : "Unknown"
-            }).ToList();
-            return Ok(cases, $"Found {cases.Count} analysis case(s).");
+            var rows = ReadAnalysisStatus();
+            return Ok(rows.Select(item => new { @case = item.case_name, status = AnalysisStatusLabel(item.status_code),
+                status_code = item.status_code }), $"Found {rows.Length} analysis case(s).");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
+
+    private (string case_name, int status_code)[] ReadAnalysisStatus()
+    {
+        object?[] args = { 0, Array.Empty<string>(), Array.Empty<int>() };
+        CheckRet(_etabs.InvokeCom("Analyze", "GetCaseStatus", args, new[] { 0, 1, 2 }), "Analyze.GetCaseStatus");
+        int n = Convert.ToInt32(args[0], CultureInfo.InvariantCulture);
+        if (n < 0 || args[1] is not string[] names || args[2] is not int[] values ||
+            names.Length != n || values.Length != n || names.Any(string.IsNullOrWhiteSpace) ||
+            names.Distinct(StringComparer.Ordinal).Count() != n)
+            throw new InvalidOperationException("ETABS returned inconsistent analysis case statuses.");
+        return names.Select((name, index) => (name, values[index])).ToArray();
+    }
+
+    private static string AnalysisStatusLabel(int code) => code switch
+    {
+        1 => "Not Run", 2 => "Could Not Start", 3 => "Not Finished", 4 => "Finished", _ => $"Unknown({code})"
+    };
 
     public string SetActiveDof(bool u1 = true, bool u2 = true, bool u3 = true, bool r1 = true, bool r2 = true, bool r3 = true)
     {
