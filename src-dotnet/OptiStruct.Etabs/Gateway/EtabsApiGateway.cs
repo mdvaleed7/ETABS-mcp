@@ -13,9 +13,10 @@ namespace OptiStruct.Etabs.Gateway;
 /// <summary>
 /// Production CSI ETABS API Gateway verified against ETABSv1.dll (ETABS 22/23/24):
 /// - Serializes all COM operations via ICsiComTransport.
-/// - Checks every CSI API integer return code (0 = success).
-/// - Normalizes all numerical reads/writes through UnitConverter to canonical SI units.
-/// - Supports Dry-Run previews, model-lock guards, and mandatory AuditLogger entries on every write.
+/// - Checks every CSI API integer return code (0 = success) and validates result array bounds & finiteness.
+/// - Fails loudly on unrecognized ETABS unit codes (never silently defaults to kN_m_C).
+/// - Saves and restores the user's active ETABS output case/combo selection in a finally/Dispose scope.
+/// - Reports truncation explicitly (0 = read all objects), eliminates bare catch blocks, and logs partial writes.
 /// </summary>
 public sealed class EtabsApiGateway : IEtabsGateway
 {
@@ -100,10 +101,12 @@ public sealed class EtabsApiGateway : IEtabsGateway
     {
         string verStr = "Unknown";
         int? major = null;
+        string? verWarning = null;
         try
         {
             object?[] vArgs = { "", 0.0 };
-            if (ToInt(_transport.Invoke("", "GetVersion", vArgs, new[] { 0, 1 })) == 0)
+            int vRet = ToInt(_transport.Invoke("", "GetVersion", vArgs, new[] { 0, 1 }));
+            if (vRet == 0)
             {
                 verStr = Convert.ToString(vArgs[0]) ?? "";
                 double num = Convert.ToDouble(vArgs[1], CultureInfo.InvariantCulture);
@@ -115,21 +118,32 @@ public sealed class EtabsApiGateway : IEtabsGateway
                 }
                 if (maj > 0) major = maj;
             }
+            else
+            {
+                verWarning = $"GetVersion returned {vRet}.";
+            }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            verWarning = $"GetVersion failed: {ex.Message}";
+        }
 
         string fullPath = Convert.ToString(_transport.Invoke("", "GetModelFilename", new object?[] { true })) ?? "";
         string fileName = string.IsNullOrWhiteSpace(fullPath) ? "(Unsaved Model)" : Path.GetFileName(fullPath);
         bool locked = Convert.ToBoolean(_transport.Invoke("", "GetModelIsLocked", Array.Empty<object?>()), CultureInfo.InvariantCulture);
         var units = GetPresentUnits();
+        string note = statusNote ?? "Connected.";
+        if (!string.IsNullOrWhiteSpace(verWarning)) note += $" [Warning: {verWarning}]";
 
-        return new EtabsConnectionInfo(true, _transport.HostMode, verStr, major, fileName, fullPath, units, locked, statusNote ?? "Connected.");
+        return new EtabsConnectionInfo(true, _transport.HostMode, verStr, major, fileName, fullPath, units, locked, note);
     }
 
     private EtabsUnitSystem GetPresentUnits()
     {
         int code = ToInt(_transport.Invoke("", "GetPresentUnits", Array.Empty<object?>()));
-        return Enum.IsDefined(typeof(EtabsUnitSystem), code) ? (EtabsUnitSystem)code : EtabsUnitSystem.kN_m_C;
+        if (!Enum.IsDefined(typeof(EtabsUnitSystem), code))
+            throw new InvalidOperationException($"ETABS GetPresentUnits() returned unrecognized unit code {code}. Aborting to prevent silent unit conversion errors.");
+        return (EtabsUnitSystem)code;
     }
 
     public async Task<ModelSummary> GetModelSummaryAsync(CancellationToken ct = default)
@@ -185,23 +199,32 @@ public sealed class EtabsApiGateway : IEtabsGateway
         if (!summary.Connection.IsConnected)
             throw new InvalidOperationException("Cannot capture model snapshot: not connected to ETABS.");
 
+        var warnings = new List<string>(summary.Warnings);
+        var stories = await GetStoriesAsync(ct).ConfigureAwait(false);
+        var grids = GetGridSystemsInternal(warnings);
+        var materials = GetMaterialsInternal(warnings);
+        var frameSections = GetFrameSectionsInternal(warnings);
+        var areaSections = GetAreaSectionsInternal(warnings);
+        var loadPatterns = GetLoadPatternsInternal(warnings);
+        var loadCases = await GetLoadCasesInternalAsync(warnings, ct).ConfigureAwait(false);
+        var loadCombos = GetLoadCombosInternal(warnings);
+
+        if (warnings.Count > summary.Warnings.Count)
+        {
+            _audit.Record("Gateway", "CaptureModelSnapshot", OperationMode.ReadOnly, false, true,
+                summary.Connection.ModelName, $"Snapshot captured with {warnings.Count} warning(s): {string.Join(" | ", warnings.Take(5))}");
+        }
+
         return new ModelSnapshot(
-            summary,
-            await GetStoriesAsync(ct).ConfigureAwait(false),
-            await GetGridSystemsAsync(ct).ConfigureAwait(false),
-            await GetMaterialsAsync(ct).ConfigureAwait(false),
-            await GetFrameSectionsAsync(ct).ConfigureAwait(false),
-            await GetAreaSectionsAsync(ct).ConfigureAwait(false),
-            await GetLoadPatternsAsync(ct).ConfigureAwait(false),
-            await GetLoadCasesAsync(ct).ConfigureAwait(false),
-            await GetLoadCombosAsync(ct).ConfigureAwait(false));
+            summary with { Warnings = warnings },
+            stories, grids, materials, frameSections, areaSections, loadPatterns, loadCases, loadCombos);
     }
 
     public Task<IReadOnlyList<StoryDefinition>> GetStoriesAsync(CancellationToken ct = default)
     {
         var units = GetPresentUnits();
         object?[] args = { 0.0, 0, Array.Empty<string>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<bool>(), Array.Empty<string>(), Array.Empty<bool>(), Array.Empty<double>(), Array.Empty<int>() };
-        CheckRet(_transport.Invoke("Story", "GetStories_2", args, new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }), "Story.GetStories_2");
+        CheckRet(_transport.Invoke("Story", "GetStories_2", args, Enumerable.Range(0, 10).ToArray()), "Story.GetStories_2");
 
         int n = ToInt(args[1]);
         var names = ToStrings(args[2]);
@@ -209,21 +232,30 @@ public sealed class EtabsApiGateway : IEtabsGateway
         var hts = ToDoubles(args[4]);
         var masters = ToBools(args[5]);
         var sim = ToStrings(args[6]);
+        ValidateResultCountAndArrays(n, "Story.GetStories_2", ("StoryNames", names), ("Elevations", elevs), ("Heights", hts), ("IsMaster", masters), ("SimilarTo", sim));
 
         var list = new List<StoryDefinition>(n);
         for (int i = 0; i < n; i++)
         {
             list.Add(new StoryDefinition(
-                i < names.Length ? names[i] : "",
-                UnitConverter.LengthToMeters(i < elevs.Length ? elevs[i] : 0.0, units),
-                UnitConverter.LengthToMeters(i < hts.Length ? hts[i] : 0.0, units),
-                i < masters.Length && masters[i],
-                i < sim.Length ? sim[i] : ""));
+                names[i],
+                RequireFinite(UnitConverter.LengthToMeters(elevs[i], units), $"Story[{names[i]}].Elevation"),
+                RequireFinite(UnitConverter.LengthToMeters(hts[i], units), $"Story[{names[i]}].Height"),
+                masters[i],
+                sim[i]));
         }
         return Task.FromResult<IReadOnlyList<StoryDefinition>>(list);
     }
 
     public Task<IReadOnlyList<GridSystemDefinition>> GetGridSystemsAsync(CancellationToken ct = default)
+    {
+        var warnings = new List<string>();
+        var list = GetGridSystemsInternal(warnings);
+        LogReadWarnings("GetGridSystems", warnings);
+        return Task.FromResult(list);
+    }
+
+    private IReadOnlyList<GridSystemDefinition> GetGridSystemsInternal(List<string> warnings)
     {
         var units = GetPresentUnits();
         var names = GetNameList("GridSys");
@@ -252,15 +284,24 @@ public sealed class EtabsApiGateway : IEtabsGateway
                     ToStrings(args[8]),
                     ToDoubles(args[10]).Select(v => UnitConverter.LengthToMeters(v, units)).ToArray()));
             }
-            catch
+            catch (Exception ex)
             {
+                warnings.Add($"GridSys '{name}': {ex.Message}");
                 list.Add(new GridSystemDefinition(name, "Unknown", 0, 0, 0, Array.Empty<string>(), Array.Empty<double>(), Array.Empty<string>(), Array.Empty<double>()));
             }
         }
-        return Task.FromResult<IReadOnlyList<GridSystemDefinition>>(list);
+        return list;
     }
 
     public Task<IReadOnlyList<MaterialDefinition>> GetMaterialsAsync(CancellationToken ct = default)
+    {
+        var warnings = new List<string>();
+        var list = GetMaterialsInternal(warnings);
+        LogReadWarnings("GetMaterials", warnings);
+        return Task.FromResult(list);
+    }
+
+    private IReadOnlyList<MaterialDefinition> GetMaterialsInternal(List<string> warnings)
     {
         var units = GetPresentUnits();
         var names = GetNameList("PropMaterial");
@@ -270,74 +311,135 @@ public sealed class EtabsApiGateway : IEtabsGateway
             string mType = "Unknown";
             double? eMpa = null, nu = null, gamma = null;
             object?[] mArgs = { name, 0, 0, "", "" };
-            if (ToInt(_transport.Invoke("PropMaterial", "GetMaterial", mArgs, new[] { 1, 2, 3, 4 })) == 0)
-                mType = MaterialTypeNames.GetValueOrDefault(ToInt(mArgs[1]), "Unknown");
+            int mRet = ToInt(_transport.Invoke("PropMaterial", "GetMaterial", mArgs, new[] { 1, 2, 3, 4 }));
+            if (mRet == 0) mType = MaterialTypeNames.GetValueOrDefault(ToInt(mArgs[1]), "Unknown");
+            else warnings.Add($"Material '{name}' GetMaterial returned {mRet}.");
 
             try
             {
                 object?[] isoArgs = { name, 0.0, 0.0, 0.0, 0.0, 0.0 };
-                if (ToInt(_transport.Invoke("PropMaterial", "GetMPIsotropic", isoArgs, new[] { 1, 2, 3, 4 })) == 0)
+                int isoRet = ToInt(_transport.Invoke("PropMaterial", "GetMPIsotropic", isoArgs, new[] { 1, 2, 3, 4 }));
+                if (isoRet == 0)
                 {
                     eMpa = UnitConverter.StressToMpa(ToDouble(isoArgs[1]), units);
                     nu = ToDouble(isoArgs[2]);
                 }
             }
-            catch { }
+            catch (Exception ex) { warnings.Add($"Material '{name}' GetMPIsotropic: {ex.Message}"); }
 
             try
             {
                 object?[] wArgs = { name, 0.0, 0.0, 0.0 };
-                if (ToInt(_transport.Invoke("PropMaterial", "GetWeightAndMass", wArgs, new[] { 1, 2 })) == 0)
-                    gamma = UnitConverter.UnitWeightToKnPerM3(ToDouble(wArgs[1]), units);
+                int wRet = ToInt(_transport.Invoke("PropMaterial", "GetWeightAndMass", wArgs, new[] { 1, 2 }));
+                if (wRet == 0) gamma = UnitConverter.UnitWeightToKnPerM3(ToDouble(wArgs[1]), units);
+                else warnings.Add($"Material '{name}' GetWeightAndMass returned {wRet}.");
             }
-            catch { }
+            catch (Exception ex) { warnings.Add($"Material '{name}' GetWeightAndMass: {ex.Message}"); }
 
             list.Add(new MaterialDefinition(name, mType, eMpa, nu, gamma));
         }
-        return Task.FromResult<IReadOnlyList<MaterialDefinition>>(list);
+        return list;
     }
 
     public Task<IReadOnlyList<FrameSectionDefinition>> GetFrameSectionsAsync(CancellationToken ct = default)
+    {
+        var warnings = new List<string>();
+        var list = GetFrameSectionsInternal(warnings);
+        LogReadWarnings("GetFrameSections", warnings);
+        return Task.FromResult(list);
+    }
+
+    private IReadOnlyList<FrameSectionDefinition> GetFrameSectionsInternal(List<string> warnings)
     {
         var units = GetPresentUnits();
         var names = GetNameList("PropFrame");
         var list = new List<FrameSectionDefinition>(names.Length);
         foreach (string name in names)
         {
-            try
-            {
-                object?[] rArgs = { name, "", "", 0.0, 0.0, 0, "", "" };
-                if (ToInt(_transport.Invoke("PropFrame", "GetRectangle", rArgs, new[] { 1, 2, 3, 4, 5, 6, 7 })) == 0)
-                {
-                    list.Add(new FrameSectionDefinition(name, Convert.ToString(rArgs[2]) ?? "", "Rectangular",
-                        UnitConverter.LengthToMillimeters(ToDouble(rArgs[3]), units),
-                        UnitConverter.LengthToMillimeters(ToDouble(rArgs[4]), units)));
-                    continue;
-                }
-            }
-            catch { }
-
-            try
-            {
-                object?[] iArgs = { name, "", "", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, "", "" };
-                if (ToInt(_transport.Invoke("PropFrame", "GetISection", iArgs, Enumerable.Range(1, 11).ToArray())) == 0)
-                {
-                    list.Add(new FrameSectionDefinition(name, Convert.ToString(iArgs[2]) ?? "", "I-Section",
-                        UnitConverter.LengthToMillimeters(ToDouble(iArgs[3]), units),
-                        UnitConverter.LengthToMillimeters(ToDouble(iArgs[4]), units),
-                        UnitConverter.LengthToMillimeters(ToDouble(iArgs[5]), units),
-                        UnitConverter.LengthToMillimeters(ToDouble(iArgs[6]), units)));
-                    continue;
-                }
-            }
-            catch { }
-
-            list.Add(new FrameSectionDefinition(name, "", "Other"));
+            if (TryReadFrameSection(name, units, out var def, warnings))
+                list.Add(def);
+            else
+                list.Add(new FrameSectionDefinition(name, "", "Other"));
         }
-        return Task.FromResult<IReadOnlyList<FrameSectionDefinition>>(list);
+        return list;
+    }
+
+    private bool TryReadFrameSection(string name, EtabsUnitSystem units, out FrameSectionDefinition def, List<string> warnings)
+    {
+        def = default!;
+        // Verified ETABSv1.dll signatures: GetRectangle, GetISection, GetCircle, GetPipe, GetTube, GetChannel, GetTee
+        try
+        {
+            object?[] r = { name, "", "", 0.0, 0.0, 0, "", "" };
+            if (ToInt(_transport.Invoke("PropFrame", "GetRectangle", r, new[] { 1, 2, 3, 4, 5, 6, 7 })) == 0)
+            {
+                def = new FrameSectionDefinition(name, Convert.ToString(r[2]) ?? "", "Rectangular",
+                    UnitConverter.LengthToMillimeters(ToDouble(r[3]), units), UnitConverter.LengthToMillimeters(ToDouble(r[4]), units));
+                return true;
+            }
+            object?[] iArgs = { name, "", "", 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, "", "" };
+            if (ToInt(_transport.Invoke("PropFrame", "GetISection", iArgs, Enumerable.Range(1, 11).ToArray())) == 0)
+            {
+                def = new FrameSectionDefinition(name, Convert.ToString(iArgs[2]) ?? "", "I-Section",
+                    UnitConverter.LengthToMillimeters(ToDouble(iArgs[3]), units), UnitConverter.LengthToMillimeters(ToDouble(iArgs[4]), units),
+                    UnitConverter.LengthToMillimeters(ToDouble(iArgs[5]), units), UnitConverter.LengthToMillimeters(ToDouble(iArgs[6]), units));
+                return true;
+            }
+            object?[] c = { name, "", "", 0.0, 0, "", "" };
+            if (ToInt(_transport.Invoke("PropFrame", "GetCircle", c, new[] { 1, 2, 3, 4, 5, 6 })) == 0)
+            {
+                double dMm = UnitConverter.LengthToMillimeters(ToDouble(c[3]), units);
+                def = new FrameSectionDefinition(name, Convert.ToString(c[2]) ?? "", "Circular", dMm, dMm);
+                return true;
+            }
+            object?[] p = { name, "", "", 0.0, 0.0, 0, "", "" };
+            if (ToInt(_transport.Invoke("PropFrame", "GetPipe", p, new[] { 1, 2, 3, 4, 5, 6, 7 })) == 0)
+            {
+                double dMm = UnitConverter.LengthToMillimeters(ToDouble(p[3]), units);
+                def = new FrameSectionDefinition(name, Convert.ToString(p[2]) ?? "", "Pipe", dMm, dMm, null, UnitConverter.LengthToMillimeters(ToDouble(p[4]), units));
+                return true;
+            }
+            object?[] t = { name, "", "", 0.0, 0.0, 0.0, 0.0, 0, "", "" };
+            if (ToInt(_transport.Invoke("PropFrame", "GetTube", t, Enumerable.Range(1, 9).ToArray())) == 0)
+            {
+                def = new FrameSectionDefinition(name, Convert.ToString(t[2]) ?? "", "Box/Tube",
+                    UnitConverter.LengthToMillimeters(ToDouble(t[3]), units), UnitConverter.LengthToMillimeters(ToDouble(t[4]), units),
+                    UnitConverter.LengthToMillimeters(ToDouble(t[5]), units), UnitConverter.LengthToMillimeters(ToDouble(t[6]), units));
+                return true;
+            }
+            object?[] ch = { name, "", "", 0.0, 0.0, 0.0, 0.0, 0, "", "" };
+            if (ToInt(_transport.Invoke("PropFrame", "GetChannel", ch, Enumerable.Range(1, 9).ToArray())) == 0)
+            {
+                def = new FrameSectionDefinition(name, Convert.ToString(ch[2]) ?? "", "Channel",
+                    UnitConverter.LengthToMillimeters(ToDouble(ch[3]), units), UnitConverter.LengthToMillimeters(ToDouble(ch[4]), units),
+                    UnitConverter.LengthToMillimeters(ToDouble(ch[5]), units), UnitConverter.LengthToMillimeters(ToDouble(ch[6]), units));
+                return true;
+            }
+            object?[] tee = { name, "", "", 0.0, 0.0, 0.0, 0.0, 0, "", "" };
+            if (ToInt(_transport.Invoke("PropFrame", "GetTee", tee, Enumerable.Range(1, 9).ToArray())) == 0)
+            {
+                def = new FrameSectionDefinition(name, Convert.ToString(tee[2]) ?? "", "Tee",
+                    UnitConverter.LengthToMillimeters(ToDouble(tee[3]), units), UnitConverter.LengthToMillimeters(ToDouble(tee[4]), units),
+                    UnitConverter.LengthToMillimeters(ToDouble(tee[5]), units), UnitConverter.LengthToMillimeters(ToDouble(tee[6]), units));
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"FrameSection '{name}': {ex.Message}");
+        }
+        return false;
     }
 
     public Task<IReadOnlyList<AreaSectionDefinition>> GetAreaSectionsAsync(CancellationToken ct = default)
+    {
+        var warnings = new List<string>();
+        var list = GetAreaSectionsInternal(warnings);
+        LogReadWarnings("GetAreaSections", warnings);
+        return Task.FromResult(list);
+    }
+
+    private IReadOnlyList<AreaSectionDefinition> GetAreaSectionsInternal(List<string> warnings)
     {
         var units = GetPresentUnits();
         var names = GetNameList("PropArea");
@@ -347,38 +449,43 @@ public sealed class EtabsApiGateway : IEtabsGateway
             try
             {
                 object?[] sArgs = { name, 0, 0, "", 0.0, 0, "", "" };
-                if (ToInt(_transport.Invoke("PropArea", "GetSlab", sArgs, new[] { 1, 2, 3, 4, 5, 6, 7 })) == 0)
+                if (ToInt(_transport.Invoke("PropArea", "GetSlab", sArgs, Enumerable.Range(1, 7).ToArray())) == 0)
                 {
                     list.Add(new AreaSectionDefinition(name, Convert.ToString(sArgs[3]) ?? "", "Slab",
                         ShellTypeNames.GetValueOrDefault(ToInt(sArgs[2]), "Shell"),
                         UnitConverter.LengthToMillimeters(ToDouble(sArgs[4]), units)));
                     continue;
                 }
-            }
-            catch { }
-
-            try
-            {
                 object?[] wArgs = { name, 0, 0, "", 0.0, 0, "", "" };
-                if (ToInt(_transport.Invoke("PropArea", "GetWall", wArgs, new[] { 1, 2, 3, 4, 5, 6, 7 })) == 0)
+                if (ToInt(_transport.Invoke("PropArea", "GetWall", wArgs, Enumerable.Range(1, 7).ToArray())) == 0)
                 {
                     list.Add(new AreaSectionDefinition(name, Convert.ToString(wArgs[3]) ?? "", "Wall",
                         ShellTypeNames.GetValueOrDefault(ToInt(wArgs[2]), "Shell"),
                         UnitConverter.LengthToMillimeters(ToDouble(wArgs[4]), units)));
                     continue;
                 }
+                object?[] dArgs = { name, 0, 0, "", 0.0, 0, "", "" };
+                if (ToInt(_transport.Invoke("PropArea", "GetDeck", dArgs, Enumerable.Range(1, 7).ToArray())) == 0)
+                {
+                    list.Add(new AreaSectionDefinition(name, Convert.ToString(dArgs[3]) ?? "", "Deck",
+                        ShellTypeNames.GetValueOrDefault(ToInt(dArgs[2]), "Deck"),
+                        UnitConverter.LengthToMillimeters(ToDouble(dArgs[4]), units)));
+                    continue;
+                }
             }
-            catch { }
+            catch (Exception ex) { warnings.Add($"AreaSection '{name}': {ex.Message}"); }
 
             list.Add(new AreaSectionDefinition(name, "", "Area", "Unknown"));
         }
-        return Task.FromResult<IReadOnlyList<AreaSectionDefinition>>(list);
+        return list;
     }
 
-    public Task<IReadOnlyList<JointNode>> GetJointsAsync(int maxCount = 500, CancellationToken ct = default)
+    public Task<IReadOnlyList<JointNode>> GetJointsAsync(int maxCount = 0, CancellationToken ct = default)
     {
         var units = GetPresentUnits();
-        var names = GetNameList("PointObj").Take(Math.Max(1, maxCount)).ToArray();
+        var allNames = GetNameList("PointObj");
+        var names = maxCount > 0 ? allNames.Take(maxCount).ToArray() : allNames;
+        var warnings = new List<string>();
         var list = new List<JointNode>(names.Length);
         foreach (string name in names)
         {
@@ -391,18 +498,22 @@ public sealed class EtabsApiGateway : IEtabsGateway
                 if (ToInt(_transport.Invoke("PointObj", "GetRestraint", rArgs, new[] { 1 })) == 0)
                     rest = ToBools(rArgs[1]);
             }
-            catch { }
+            catch (Exception ex) { warnings.Add($"Joint '{name}' GetRestraint: {ex.Message}"); }
             list.Add(new JointNode(name,
                 UnitConverter.LengthToMeters(ToDouble(cArgs[1]), units),
                 UnitConverter.LengthToMeters(ToDouble(cArgs[2]), units),
                 UnitConverter.LengthToMeters(ToDouble(cArgs[3]), units), rest));
         }
+        if (names.Length < allNames.Length)
+            warnings.Add($"Truncated joints to {names.Length} of {allNames.Length}.");
+        LogReadWarnings("GetJoints", warnings);
         return Task.FromResult<IReadOnlyList<JointNode>>(list);
     }
 
-    public Task<IReadOnlyList<FrameMember>> GetFramesAsync(int maxCount = 500, CancellationToken ct = default)
+    public Task<IReadOnlyList<FrameMember>> GetFramesAsync(int maxCount = 0, CancellationToken ct = default)
     {
-        var names = GetNameList("FrameObj").Take(Math.Max(1, maxCount)).ToArray();
+        var allNames = GetNameList("FrameObj");
+        var names = maxCount > 0 ? allNames.Take(maxCount).ToArray() : allNames;
         var list = new List<FrameMember>(names.Length);
         foreach (string name in names)
         {
@@ -412,12 +523,15 @@ public sealed class EtabsApiGateway : IEtabsGateway
             CheckRet(_transport.Invoke("FrameObj", "GetSection", sArgs, new[] { 1, 2 }), $"FrameObj.GetSection({name})");
             list.Add(new FrameMember(name, Convert.ToString(pArgs[1]) ?? "", Convert.ToString(pArgs[2]) ?? "", Convert.ToString(sArgs[1]) ?? ""));
         }
+        if (names.Length < allNames.Length)
+            LogReadWarnings("GetFrames", new[] { $"Truncated frames to {names.Length} of {allNames.Length}." });
         return Task.FromResult<IReadOnlyList<FrameMember>>(list);
     }
 
-    public Task<IReadOnlyList<AreaPanel>> GetAreasAsync(int maxCount = 500, CancellationToken ct = default)
+    public Task<IReadOnlyList<AreaPanel>> GetAreasAsync(int maxCount = 0, CancellationToken ct = default)
     {
-        var names = GetNameList("AreaObj").Take(Math.Max(1, maxCount)).ToArray();
+        var allNames = GetNameList("AreaObj");
+        var names = maxCount > 0 ? allNames.Take(maxCount).ToArray() : allNames;
         var list = new List<AreaPanel>(names.Length);
         foreach (string name in names)
         {
@@ -427,10 +541,20 @@ public sealed class EtabsApiGateway : IEtabsGateway
             CheckRet(_transport.Invoke("AreaObj", "GetProperty", sArgs, new[] { 1 }), $"AreaObj.GetProperty({name})");
             list.Add(new AreaPanel(name, ToStrings(pArgs[2]), Convert.ToString(sArgs[1]) ?? ""));
         }
+        if (names.Length < allNames.Length)
+            LogReadWarnings("GetAreas", new[] { $"Truncated areas to {names.Length} of {allNames.Length}." });
         return Task.FromResult<IReadOnlyList<AreaPanel>>(list);
     }
 
     public Task<IReadOnlyList<LoadPatternDefinition>> GetLoadPatternsAsync(CancellationToken ct = default)
+    {
+        var warnings = new List<string>();
+        var list = GetLoadPatternsInternal(warnings);
+        LogReadWarnings("GetLoadPatterns", warnings);
+        return Task.FromResult(list);
+    }
+
+    private IReadOnlyList<LoadPatternDefinition> GetLoadPatternsInternal(List<string> warnings)
     {
         var names = GetNameList("LoadPatterns");
         var list = new List<LoadPatternDefinition>(names.Length);
@@ -441,23 +565,35 @@ public sealed class EtabsApiGateway : IEtabsGateway
             try
             {
                 object?[] tArgs = { name, 0 };
-                if (ToInt(_transport.Invoke("LoadPatterns", "GetLoadType", tArgs, new[] { 1 })) == 0)
-                    pType = LoadPatternTypeReverse.GetValueOrDefault(ToInt(tArgs[1]), $"Code_{ToInt(tArgs[1])}");
+                int tRet = ToInt(_transport.Invoke("LoadPatterns", "GetLoadType", tArgs, new[] { 1 }));
+                if (tRet == 0) pType = LoadPatternTypeReverse.GetValueOrDefault(ToInt(tArgs[1]), $"Code_{ToInt(tArgs[1])}");
+                else warnings.Add($"LoadPattern '{name}' GetLoadType returned {tRet}.");
             }
-            catch { }
+            catch (Exception ex) { warnings.Add($"LoadPattern '{name}' GetLoadType: {ex.Message}"); }
+
             try
             {
                 object?[] sArgs = { name, 0.0 };
-                if (ToInt(_transport.Invoke("LoadPatterns", "GetSelfWTMultiplier", sArgs, new[] { 1 })) == 0)
-                    sw = ToDouble(sArgs[1]);
+                int sRet = ToInt(_transport.Invoke("LoadPatterns", "GetSelfWTMultiplier", sArgs, new[] { 1 }));
+                if (sRet == 0) sw = ToDouble(sArgs[1]);
+                else warnings.Add($"LoadPattern '{name}' GetSelfWTMultiplier returned {sRet}.");
             }
-            catch { }
+            catch (Exception ex) { warnings.Add($"LoadPattern '{name}' GetSelfWTMultiplier: {ex.Message}"); }
+
             list.Add(new LoadPatternDefinition(name, pType, sw));
         }
-        return Task.FromResult<IReadOnlyList<LoadPatternDefinition>>(list);
+        return list;
     }
 
     public async Task<IReadOnlyList<LoadCaseDefinition>> GetLoadCasesAsync(CancellationToken ct = default)
+    {
+        var warnings = new List<string>();
+        var list = await GetLoadCasesInternalAsync(warnings, ct).ConfigureAwait(false);
+        LogReadWarnings("GetLoadCases", warnings);
+        return list;
+    }
+
+    private async Task<IReadOnlyList<LoadCaseDefinition>> GetLoadCasesInternalAsync(List<string> warnings, CancellationToken ct)
     {
         var names = GetNameList("LoadCases");
         var statusMap = (await GetAnalysisStatusAsync(ct).ConfigureAwait(false)).ToDictionary(s => s.CaseName, s => s.StatusText, StringComparer.OrdinalIgnoreCase);
@@ -468,10 +604,11 @@ public sealed class EtabsApiGateway : IEtabsGateway
             try
             {
                 object?[] args = { name, 0, 0, 0, 0, 0 };
-                if (ToInt(_transport.Invoke("LoadCases", "GetTypeOAPI_1", args, new[] { 1, 2, 3, 4, 5 })) == 0)
-                    cType = CaseTypeNames.GetValueOrDefault(ToInt(args[1]), $"Code_{ToInt(args[1])}");
+                int ret = ToInt(_transport.Invoke("LoadCases", "GetTypeOAPI_1", args, new[] { 1, 2, 3, 4, 5 }));
+                if (ret == 0) cType = CaseTypeNames.GetValueOrDefault(ToInt(args[1]), $"Code_{ToInt(args[1])}");
+                else warnings.Add($"LoadCase '{name}' GetTypeOAPI_1 returned {ret}.");
             }
-            catch { }
+            catch (Exception ex) { warnings.Add($"LoadCase '{name}' GetTypeOAPI_1: {ex.Message}"); }
             list.Add(new LoadCaseDefinition(name, cType, statusMap.GetValueOrDefault(name, "Not Run")));
         }
         return list;
@@ -479,107 +616,155 @@ public sealed class EtabsApiGateway : IEtabsGateway
 
     public Task<IReadOnlyList<LoadComboDefinition>> GetLoadCombosAsync(CancellationToken ct = default)
     {
+        var warnings = new List<string>();
+        var list = GetLoadCombosInternal(warnings);
+        LogReadWarnings("GetLoadCombos", warnings);
+        return Task.FromResult(list);
+    }
+
+    private IReadOnlyList<LoadComboDefinition> GetLoadCombosInternal(List<string> warnings)
+    {
         var names = GetNameList("RespCombo");
         var list = new List<LoadComboDefinition>(names.Length);
         foreach (string name in names)
         {
+            int comboType = 0;
+            try
+            {
+                object?[] typeArgs = { name, 0 };
+                int tRet = ToInt(_transport.Invoke("RespCombo", "GetTypeOAPI", typeArgs, new[] { 1 }));
+                if (tRet == 0) comboType = ToInt(typeArgs[1]);
+                else warnings.Add($"RespCombo '{name}' GetTypeOAPI returned {tRet}.");
+            }
+            catch (Exception ex) { warnings.Add($"RespCombo '{name}' GetTypeOAPI: {ex.Message}"); }
+
             var items = new List<LoadComboItem>();
             try
             {
                 object?[] args = { name, 0, Array.Empty<int>(), Array.Empty<string>(), Array.Empty<double>() };
-                if (ToInt(_transport.Invoke("RespCombo", "GetCaseList", args, new[] { 1, 2, 3, 4 })) == 0)
+                int ret = ToInt(_transport.Invoke("RespCombo", "GetCaseList", args, new[] { 1, 2, 3, 4 }));
+                if (ret == 0)
                 {
                     int n = ToInt(args[1]);
                     var types = ToInts(args[2]);
                     var cNames = ToStrings(args[3]);
                     var sfs = ToDoubles(args[4]);
+                    ValidateResultCountAndArrays(n, $"RespCombo.GetCaseList({name})", ("Types", types), ("Names", cNames), ("SF", sfs));
                     for (int i = 0; i < n; i++)
-                        items.Add(new LoadComboItem(i < cNames.Length ? cNames[i] : "", (i < types.Length && types[i] == 1) ? "LoadCombo" : "LoadCase", i < sfs.Length ? sfs[i] : 0.0));
+                        items.Add(new LoadComboItem(cNames[i], types[i] == 1 ? "LoadCombo" : "LoadCase", sfs[i]));
+                }
+                else
+                {
+                    warnings.Add($"RespCombo '{name}' GetCaseList returned {ret}.");
                 }
             }
-            catch { }
-            list.Add(new LoadComboDefinition(name, 0, items));
+            catch (Exception ex) { warnings.Add($"RespCombo '{name}' GetCaseList: {ex.Message}"); }
+
+            list.Add(new LoadComboDefinition(name, comboType, items));
         }
-        return Task.FromResult<IReadOnlyList<LoadComboDefinition>>(list);
+        return list;
     }
 
-    public Task<(IReadOnlyList<JointLoadAssignment> JointLoads, IReadOnlyList<FrameDistributedLoadAssignment> FrameLoads, IReadOnlyList<AreaUniformLoadAssignment> AreaLoads)>
-        GetLoadAssignmentsAsync(string? filterPattern = null, CancellationToken ct = default)
+    public Task<LoadAssignmentsResult> GetLoadAssignmentsAsync(string? filterPattern = null, int maxPerCategory = 0, CancellationToken ct = default)
     {
         var units = GetPresentUnits();
+        var warnings = new List<string>();
         var jLoads = new List<JointLoadAssignment>();
         var fLoads = new List<FrameDistributedLoadAssignment>();
         var aLoads = new List<AreaUniformLoadAssignment>();
 
-        // Readback verified via ETABSv1.dll GetLoadForce / GetLoadDistributed / GetLoadUniform with eItemType=Group("All") or per-object
-        foreach (string pt in GetNameList("PointObj").Take(250))
+        var allPts = GetNameList("PointObj");
+        var allFrs = GetNameList("FrameObj");
+        var allArs = GetNameList("AreaObj");
+
+        var pts = maxPerCategory > 0 ? allPts.Take(maxPerCategory).ToArray() : allPts;
+        var frs = maxPerCategory > 0 ? allFrs.Take(maxPerCategory).ToArray() : allFrs;
+        var ars = maxPerCategory > 0 ? allArs.Take(maxPerCategory).ToArray() : allArs;
+
+        bool truncated = pts.Length < allPts.Length || frs.Length < allFrs.Length || ars.Length < allArs.Length;
+        if (truncated)
+            warnings.Add($"Load assignments truncated by maxPerCategory={maxPerCategory}: read {pts.Length}/{allPts.Length} joints, {frs.Length}/{allFrs.Length} frames, {ars.Length}/{allArs.Length} areas.");
+
+        foreach (string pt in pts)
         {
             object?[] args = { pt, 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<int>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), 0 };
-            if (ToInt(_transport.Invoke("PointObj", "GetLoadForce", args, Enumerable.Range(1, 11).ToArray())) == 0)
+            int ret = ToInt(_transport.Invoke("PointObj", "GetLoadForce", args, Enumerable.Range(1, 11).ToArray()));
+            if (ret != 0) { warnings.Add($"PointObj.GetLoadForce('{pt}') returned {ret}."); continue; }
+            int n = ToInt(args[1]);
+            var pNames = ToStrings(args[2]); var pats = ToStrings(args[3]); var csys = ToStrings(args[5]);
+            var f1 = ToDoubles(args[6]); var f2 = ToDoubles(args[7]); var f3 = ToDoubles(args[8]);
+            var m1 = ToDoubles(args[9]); var m2 = ToDoubles(args[10]); var m3 = ToDoubles(args[11]);
+            ValidateResultCountAndArrays(n, $"PointObj.GetLoadForce({pt})", ("PointName", pNames), ("LoadPat", pats), ("CSys", csys), ("F1", f1), ("F2", f2), ("F3", f3), ("M1", m1), ("M2", m2), ("M3", m3));
+            for (int i = 0; i < n; i++)
             {
-                int n = ToInt(args[1]);
-                var pNames = ToStrings(args[2]); var pats = ToStrings(args[3]); var csys = ToStrings(args[5]);
-                var f1 = ToDoubles(args[6]); var f2 = ToDoubles(args[7]); var f3 = ToDoubles(args[8]);
-                var m1 = ToDoubles(args[9]); var m2 = ToDoubles(args[10]); var m3 = ToDoubles(args[11]);
-                for (int i = 0; i < n; i++)
-                {
-                    if (!string.IsNullOrWhiteSpace(filterPattern) && !pats[i].Equals(filterPattern, StringComparison.OrdinalIgnoreCase)) continue;
-                    jLoads.Add(new JointLoadAssignment(pNames[i], pats[i], csys[i],
-                        UnitConverter.ForceToKn(f1[i], units), UnitConverter.ForceToKn(f2[i], units), UnitConverter.ForceToKn(f3[i], units),
-                        UnitConverter.MomentToKnM(m1[i], units), UnitConverter.MomentToKnM(m2[i], units), UnitConverter.MomentToKnM(m3[i], units)));
-                }
+                if (!string.IsNullOrWhiteSpace(filterPattern) && !pats[i].Equals(filterPattern, StringComparison.OrdinalIgnoreCase)) continue;
+                jLoads.Add(new JointLoadAssignment(pNames[i], pats[i], csys[i],
+                    UnitConverter.ForceToKn(f1[i], units), UnitConverter.ForceToKn(f2[i], units), UnitConverter.ForceToKn(f3[i], units),
+                    UnitConverter.MomentToKnM(m1[i], units), UnitConverter.MomentToKnM(m2[i], units), UnitConverter.MomentToKnM(m3[i], units)));
             }
         }
 
-        foreach (string fr in GetNameList("FrameObj").Take(250))
+        foreach (string fr in frs)
         {
             object?[] args = { fr, 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<int>(), Array.Empty<string>(), Array.Empty<int>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), 0 };
-            if (ToInt(_transport.Invoke("FrameObj", "GetLoadDistributed", args, Enumerable.Range(1, 12).ToArray())) == 0)
+            int ret = ToInt(_transport.Invoke("FrameObj", "GetLoadDistributed", args, Enumerable.Range(1, 12).ToArray()));
+            if (ret != 0) { warnings.Add($"FrameObj.GetLoadDistributed('{fr}') returned {ret}."); continue; }
+            int n = ToInt(args[1]);
+            var fNames = ToStrings(args[2]); var pats = ToStrings(args[3]); var csys = ToStrings(args[5]);
+            var dirs = ToInts(args[6]); var rd1 = ToDoubles(args[7]); var rd2 = ToDoubles(args[8]);
+            var v1 = ToDoubles(args[11]); var v2 = ToDoubles(args[12]);
+            ValidateResultCountAndArrays(n, $"FrameObj.GetLoadDistributed({fr})", ("FrameName", fNames), ("LoadPat", pats), ("CSys", csys), ("Dir", dirs), ("RD1", rd1), ("RD2", rd2), ("Val1", v1), ("Val2", v2));
+            for (int i = 0; i < n; i++)
             {
-                int n = ToInt(args[1]);
-                var fNames = ToStrings(args[2]); var pats = ToStrings(args[3]); var csys = ToStrings(args[5]);
-                var dirs = ToInts(args[6]); var rd1 = ToDoubles(args[7]); var rd2 = ToDoubles(args[8]);
-                var v1 = ToDoubles(args[11]); var v2 = ToDoubles(args[12]);
-                for (int i = 0; i < n; i++)
-                {
-                    if (!string.IsNullOrWhiteSpace(filterPattern) && !pats[i].Equals(filterPattern, StringComparison.OrdinalIgnoreCase)) continue;
-                    fLoads.Add(new FrameDistributedLoadAssignment(fNames[i], pats[i], csys[i], dirs[i], rd1[i], rd2[i],
-                        UnitConverter.LineLoadToKnPerM(v1[i], units), UnitConverter.LineLoadToKnPerM(v2[i], units)));
-                }
+                if (!string.IsNullOrWhiteSpace(filterPattern) && !pats[i].Equals(filterPattern, StringComparison.OrdinalIgnoreCase)) continue;
+                fLoads.Add(new FrameDistributedLoadAssignment(fNames[i], pats[i], csys[i], dirs[i], rd1[i], rd2[i],
+                    UnitConverter.LineLoadToKnPerM(v1[i], units), UnitConverter.LineLoadToKnPerM(v2[i], units)));
             }
         }
 
-        foreach (string ar in GetNameList("AreaObj").Take(250))
+        foreach (string ar in ars)
         {
             object?[] args = { ar, 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<int>(), Array.Empty<double>(), 0 };
-            if (ToInt(_transport.Invoke("AreaObj", "GetLoadUniform", args, Enumerable.Range(1, 6).ToArray())) == 0)
+            int ret = ToInt(_transport.Invoke("AreaObj", "GetLoadUniform", args, Enumerable.Range(1, 6).ToArray()));
+            if (ret != 0) { warnings.Add($"AreaObj.GetLoadUniform('{ar}') returned {ret}."); continue; }
+            int n = ToInt(args[1]);
+            var aNames = ToStrings(args[2]); var pats = ToStrings(args[3]); var csys = ToStrings(args[4]);
+            var dirs = ToInts(args[5]); var vals = ToDoubles(args[6]);
+            ValidateResultCountAndArrays(n, $"AreaObj.GetLoadUniform({ar})", ("AreaName", aNames), ("LoadPat", pats), ("CSys", csys), ("Dir", dirs), ("Val", vals));
+            for (int i = 0; i < n; i++)
             {
-                int n = ToInt(args[1]);
-                var aNames = ToStrings(args[2]); var pats = ToStrings(args[3]); var csys = ToStrings(args[4]);
-                var dirs = ToInts(args[5]); var vals = ToDoubles(args[6]);
-                for (int i = 0; i < n; i++)
-                {
-                    if (!string.IsNullOrWhiteSpace(filterPattern) && !pats[i].Equals(filterPattern, StringComparison.OrdinalIgnoreCase)) continue;
-                    aLoads.Add(new AreaUniformLoadAssignment(aNames[i], pats[i], csys[i], dirs[i], UnitConverter.PressureToKpa(vals[i], units)));
-                }
+                if (!string.IsNullOrWhiteSpace(filterPattern) && !pats[i].Equals(filterPattern, StringComparison.OrdinalIgnoreCase)) continue;
+                aLoads.Add(new AreaUniformLoadAssignment(aNames[i], pats[i], csys[i], dirs[i], UnitConverter.PressureToKpa(vals[i], units)));
             }
         }
 
-        return Task.FromResult<(IReadOnlyList<JointLoadAssignment>, IReadOnlyList<FrameDistributedLoadAssignment>, IReadOnlyList<AreaUniformLoadAssignment>)>((jLoads, fLoads, aLoads));
+        LogReadWarnings("GetLoadAssignments", warnings);
+        return Task.FromResult(new LoadAssignmentsResult(jLoads, fLoads, aLoads, allPts.Length, allFrs.Length, allArs.Length, truncated, warnings));
     }
 
     public Task<ModificationResult> RunAnalysisAsync(bool dryRun = false, string actor = "Application", CancellationToken ct = default)
     {
-        var actions = new[] { "Execute Analyze.RunAnalysis() on all active analysis cases in the open saved ETABS model." };
+        string filePath = Convert.ToString(_transport.Invoke("", "GetModelFilename", new object?[] { true })) ?? "";
+        bool isSaved = !string.IsNullOrWhiteSpace(filePath);
+        var actions = new List<string> { "Execute Analyze.RunAnalysis() on all active analysis cases in the open ETABS model." };
+        if (!isSaved) actions.Add("WARNING: Active model is unsaved — save the .edb model in ETABS before running analysis.");
+
         if (dryRun)
         {
-            var e = _audit.Record(actor, "RunAnalysis", OperationMode.ModifiesModel, true, true, "dry_run=true", "Dry-run preview only.");
-            return Task.FromResult(new ModificationResult(true, true, false, "RunAnalysis", "SI", "Dry-run: analysis not executed.", actions, e.EntryId));
+            var e = _audit.Record(actor, "RunAnalysis", OperationMode.ModifiesModel, true, true, $"dry_run=true, saved={isSaved}", "Dry-run preview only.");
+            return Task.FromResult(new ModificationResult(true, true, false, "RunAnalysis", "SI",
+                isSaved ? "Dry-run: saved model ready for analysis." : "Dry-run: model is UNSAVED; save in ETABS before running.", actions, e.EntryId));
+        }
+
+        if (!isSaved)
+        {
+            var unsavedEntry = _audit.Record(actor, "RunAnalysis", OperationMode.ModifiesModel, false, false, "saved=false", "Blocked: model must be saved before Analyze.RunAnalysis().");
+            return Task.FromResult(new ModificationResult(false, false, false, "RunAnalysis", "SI", unsavedEntry.ResultSummary, actions, unsavedEntry.EntryId));
         }
 
         int ret = ToInt(_transport.Invoke("Analyze", "RunAnalysis", Array.Empty<object?>()));
         bool ok = ret == 0;
-        var entry = _audit.Record(actor, "RunAnalysis", OperationMode.ModifiesModel, false, ok, "dry_run=false",
+        var entry = _audit.Record(actor, "RunAnalysis", OperationMode.ModifiesModel, false, ok, $"file={Path.GetFileName(filePath)}",
             ok ? "ETABS analysis completed." : $"Analyze.RunAnalysis returned {ret}.", ret);
         return Task.FromResult(new ModificationResult(ok, false, ok, "RunAnalysis", "SI", entry.ResultSummary, actions, entry.EntryId, ret));
     }
@@ -591,18 +776,16 @@ public sealed class EtabsApiGateway : IEtabsGateway
         int n = ToInt(args[0]);
         var names = ToStrings(args[1]);
         var stats = ToInts(args[2]);
+        ValidateResultCountAndArrays(n, "Analyze.GetCaseStatus", ("CaseName", names), ("Status", stats));
         var list = new List<AnalysisCaseStatus>(n);
         for (int i = 0; i < n; i++)
-        {
-            int code = i < stats.Length ? stats[i] : 0;
-            list.Add(new AnalysisCaseStatus(i < names.Length ? names[i] : "", code, AnalysisStatusNames.GetValueOrDefault(code, "Unknown")));
-        }
+            list.Add(new AnalysisCaseStatus(names[i], stats[i], AnalysisStatusNames.GetValueOrDefault(stats[i], "Unknown")));
         return Task.FromResult<IReadOnlyList<AnalysisCaseStatus>>(list);
     }
 
     public Task<IReadOnlyList<ModalModeResult>> GetModalResultsAsync(string modalCase = "MODAL", CancellationToken ct = default)
     {
-        SelectOutputCaseOrCombo(modalCase);
+        using var _ = PushOutputSelection(modalCase);
         object?[] args =
         {
             0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<double>(),
@@ -617,19 +800,23 @@ public sealed class EtabsApiGateway : IEtabsGateway
         var ux = ToDoubles(args[5]); var uy = ToDoubles(args[6]); var uz = ToDoubles(args[7]);
         var sux = ToDoubles(args[8]); var suy = ToDoubles(args[9]); var suz = ToDoubles(args[10]);
         var rz = ToDoubles(args[13]); var srz = ToDoubles(args[16]);
+        ValidateResultCountAndArrays(n, "Results.ModalParticipatingMassRatios", ("Period", per), ("UX", ux), ("UY", uy), ("UZ", uz), ("SumUX", sux), ("SumUY", suy), ("SumUZ", suz), ("RZ", rz), ("SumRZ", srz));
 
         var list = new List<ModalModeResult>(n);
         for (int i = 0; i < n; i++)
         {
-            double t = per[i];
-            list.Add(new ModalModeResult(i + 1, t, t > 0 ? 1.0 / t : 0.0, ux[i], uy[i], uz[i], sux[i], suy[i], suz[i], rz[i], srz[i]));
+            double t = RequireFinite(per[i], $"Mode[{i + 1}].Period");
+            list.Add(new ModalModeResult(i + 1, t, t > 0 ? 1.0 / t : 0.0,
+                RequireFinite(ux[i], "UX"), RequireFinite(uy[i], "UY"), RequireFinite(uz[i], "UZ"),
+                RequireFinite(sux[i], "SumUX"), RequireFinite(suy[i], "SumUY"), RequireFinite(suz[i], "SumUZ"),
+                RequireFinite(rz[i], "RZ"), RequireFinite(srz[i], "SumRZ")));
         }
         return Task.FromResult<IReadOnlyList<ModalModeResult>>(list);
     }
 
     public Task<IReadOnlyList<JointDisplacementResult>> GetJointDisplacementsAsync(string name, string itemTypeElm = "Object", string? caseOrCombo = null, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(caseOrCombo)) SelectOutputCaseOrCombo(caseOrCombo);
+        using var _ = string.IsNullOrWhiteSpace(caseOrCombo) ? null : PushOutputSelection(caseOrCombo);
         var units = GetPresentUnits();
         int it = ParseItemTypeElm(itemTypeElm);
         object?[] args = { name, it, 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>() };
@@ -638,37 +825,40 @@ public sealed class EtabsApiGateway : IEtabsGateway
         var obj = ToStrings(args[3]); var lc = ToStrings(args[5]); var st = ToStrings(args[6]); var sn = ToDoubles(args[7]);
         var u1 = ToDoubles(args[8]); var u2 = ToDoubles(args[9]); var u3 = ToDoubles(args[10]);
         var r1 = ToDoubles(args[11]); var r2 = ToDoubles(args[12]); var r3 = ToDoubles(args[13]);
+        ValidateResultCountAndArrays(n, "Results.JointDispl", ("Obj", obj), ("LoadCase", lc), ("StepType", st), ("StepNum", sn), ("U1", u1), ("U2", u2), ("U3", u3), ("R1", r1), ("R2", r2), ("R3", r3));
 
         var list = new List<JointDisplacementResult>(n);
         for (int i = 0; i < n; i++)
         {
-            list.Add(new JointDisplacementResult(obj[i], lc[i], st[i], sn[i],
-                UnitConverter.LengthToMillimeters(u1[i], units),
-                UnitConverter.LengthToMillimeters(u2[i], units),
-                UnitConverter.LengthToMillimeters(u3[i], units),
-                r1[i], r2[i], r3[i]));
+            list.Add(new JointDisplacementResult(obj[i], lc[i], st[i], RequireFinite(sn[i], "StepNum"),
+                RequireFinite(UnitConverter.LengthToMillimeters(u1[i], units), "U1"),
+                RequireFinite(UnitConverter.LengthToMillimeters(u2[i], units), "U2"),
+                RequireFinite(UnitConverter.LengthToMillimeters(u3[i], units), "U3"),
+                RequireFinite(r1[i], "R1"), RequireFinite(r2[i], "R2"), RequireFinite(r3[i], "R3")));
         }
         return Task.FromResult<IReadOnlyList<JointDisplacementResult>>(list);
     }
 
     public Task<IReadOnlyList<StoryDriftResult>> GetStoryDriftsAsync(string? caseOrCombo = null, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(caseOrCombo)) SelectOutputCaseOrCombo(caseOrCombo);
+        using var _ = string.IsNullOrWhiteSpace(caseOrCombo) ? null : PushOutputSelection(caseOrCombo);
         object?[] args = { 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>() };
         CheckRet(_transport.Invoke("Results", "StoryDrifts", args, Enumerable.Range(0, 11).ToArray()), "Results.StoryDrifts");
         int n = ToInt(args[0]);
         var stories = ToStrings(args[1]); var cases = ToStrings(args[2]); var st = ToStrings(args[3]);
         var sn = ToDoubles(args[4]); var dirs = ToStrings(args[5]); var ratios = ToDoubles(args[6]); var labels = ToStrings(args[7]);
+        ValidateResultCountAndArrays(n, "Results.StoryDrifts", ("Story", stories), ("LoadCase", cases), ("StepType", st), ("StepNum", sn), ("Direction", dirs), ("Drift", ratios));
 
         var list = new List<StoryDriftResult>(n);
         for (int i = 0; i < n; i++)
-            list.Add(new StoryDriftResult(stories[i], cases[i], dirs[i], st[i], sn[i], ratios[i], i < labels.Length ? labels[i] : ""));
+            list.Add(new StoryDriftResult(stories[i], cases[i], dirs[i], st[i], RequireFinite(sn[i], "StepNum"),
+                RequireFinite(ratios[i], $"Drift[{stories[i]}/{cases[i]}]"), i < labels.Length ? labels[i] : ""));
         return Task.FromResult<IReadOnlyList<StoryDriftResult>>(list);
     }
 
     public Task<IReadOnlyList<JointReactionResult>> GetJointReactionsAsync(string name, string itemTypeElm = "Object", string? caseOrCombo = null, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(caseOrCombo)) SelectOutputCaseOrCombo(caseOrCombo);
+        using var _ = string.IsNullOrWhiteSpace(caseOrCombo) ? null : PushOutputSelection(caseOrCombo);
         var units = GetPresentUnits();
         int it = ParseItemTypeElm(itemTypeElm);
         object?[] args = { name, it, 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>() };
@@ -677,20 +867,25 @@ public sealed class EtabsApiGateway : IEtabsGateway
         var obj = ToStrings(args[3]); var lc = ToStrings(args[5]);
         var f1 = ToDoubles(args[8]); var f2 = ToDoubles(args[9]); var f3 = ToDoubles(args[10]);
         var m1 = ToDoubles(args[11]); var m2 = ToDoubles(args[12]); var m3 = ToDoubles(args[13]);
+        ValidateResultCountAndArrays(n, "Results.JointReact", ("Obj", obj), ("LoadCase", lc), ("F1", f1), ("F2", f2), ("F3", f3), ("M1", m1), ("M2", m2), ("M3", m3));
 
         var list = new List<JointReactionResult>(n);
         for (int i = 0; i < n; i++)
         {
             list.Add(new JointReactionResult(obj[i], lc[i],
-                UnitConverter.ForceToKn(f1[i], units), UnitConverter.ForceToKn(f2[i], units), UnitConverter.ForceToKn(f3[i], units),
-                UnitConverter.MomentToKnM(m1[i], units), UnitConverter.MomentToKnM(m2[i], units), UnitConverter.MomentToKnM(m3[i], units)));
+                RequireFinite(UnitConverter.ForceToKn(f1[i], units), "F1"),
+                RequireFinite(UnitConverter.ForceToKn(f2[i], units), "F2"),
+                RequireFinite(UnitConverter.ForceToKn(f3[i], units), "F3"),
+                RequireFinite(UnitConverter.MomentToKnM(m1[i], units), "M1"),
+                RequireFinite(UnitConverter.MomentToKnM(m2[i], units), "M2"),
+                RequireFinite(UnitConverter.MomentToKnM(m3[i], units), "M3")));
         }
         return Task.FromResult<IReadOnlyList<JointReactionResult>>(list);
     }
 
     public Task<IReadOnlyList<BaseReactionResult>> GetBaseReactionsAsync(string? caseOrCombo = null, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(caseOrCombo)) SelectOutputCaseOrCombo(caseOrCombo);
+        using var _ = string.IsNullOrWhiteSpace(caseOrCombo) ? null : PushOutputSelection(caseOrCombo);
         var units = GetPresentUnits();
         object?[] args = { 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), 0.0, 0.0, 0.0 };
         CheckRet(_transport.Invoke("Results", "BaseReact", args, Enumerable.Range(0, 13).ToArray()), "Results.BaseReact");
@@ -698,20 +893,25 @@ public sealed class EtabsApiGateway : IEtabsGateway
         var lc = ToStrings(args[1]); var st = ToStrings(args[2]); var sn = ToDoubles(args[3]);
         var fx = ToDoubles(args[4]); var fy = ToDoubles(args[5]); var fz = ToDoubles(args[6]);
         var mx = ToDoubles(args[7]); var my = ToDoubles(args[8]); var mz = ToDoubles(args[9]);
+        ValidateResultCountAndArrays(n, "Results.BaseReact", ("LoadCase", lc), ("StepType", st), ("StepNum", sn), ("FX", fx), ("FY", fy), ("FZ", fz), ("MX", mx), ("MY", my), ("MZ", mz));
 
         var list = new List<BaseReactionResult>(n);
         for (int i = 0; i < n; i++)
         {
-            list.Add(new BaseReactionResult(lc[i], st[i], sn[i],
-                UnitConverter.ForceToKn(fx[i], units), UnitConverter.ForceToKn(fy[i], units), UnitConverter.ForceToKn(fz[i], units),
-                UnitConverter.MomentToKnM(mx[i], units), UnitConverter.MomentToKnM(my[i], units), UnitConverter.MomentToKnM(mz[i], units)));
+            list.Add(new BaseReactionResult(lc[i], st[i], RequireFinite(sn[i], "StepNum"),
+                RequireFinite(UnitConverter.ForceToKn(fx[i], units), "FX"),
+                RequireFinite(UnitConverter.ForceToKn(fy[i], units), "FY"),
+                RequireFinite(UnitConverter.ForceToKn(fz[i], units), "FZ"),
+                RequireFinite(UnitConverter.MomentToKnM(mx[i], units), "MX"),
+                RequireFinite(UnitConverter.MomentToKnM(my[i], units), "MY"),
+                RequireFinite(UnitConverter.MomentToKnM(mz[i], units), "MZ")));
         }
         return Task.FromResult<IReadOnlyList<BaseReactionResult>>(list);
     }
 
     public Task<IReadOnlyList<FrameForceResult>> GetFrameForcesAsync(string name, string itemTypeElm = "Object", string? caseOrCombo = null, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(caseOrCombo)) SelectOutputCaseOrCombo(caseOrCombo);
+        using var _ = string.IsNullOrWhiteSpace(caseOrCombo) ? null : PushOutputSelection(caseOrCombo);
         var units = GetPresentUnits();
         int it = ParseItemTypeElm(itemTypeElm);
         object?[] args = { name, it, 0, Array.Empty<string>(), Array.Empty<double>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<string>(), Array.Empty<string>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>(), Array.Empty<double>() };
@@ -720,23 +920,27 @@ public sealed class EtabsApiGateway : IEtabsGateway
         var obj = ToStrings(args[3]); var sta = ToDoubles(args[4]); var lc = ToStrings(args[7]);
         var p = ToDoubles(args[10]); var v2 = ToDoubles(args[11]); var v3 = ToDoubles(args[12]);
         var t = ToDoubles(args[13]); var m2 = ToDoubles(args[14]); var m3 = ToDoubles(args[15]);
+        ValidateResultCountAndArrays(n, "Results.FrameForce", ("Obj", obj), ("Sta", sta), ("LoadCase", lc), ("P", p), ("V2", v2), ("V3", v3), ("T", t), ("M2", m2), ("M3", m3));
 
         var list = new List<FrameForceResult>(n);
         for (int i = 0; i < n; i++)
         {
-            list.Add(new FrameForceResult(obj[i], UnitConverter.LengthToMeters(sta[i], units), lc[i],
-                UnitConverter.ForceToKn(p[i], units), UnitConverter.ForceToKn(v2[i], units), UnitConverter.ForceToKn(v3[i], units),
-                UnitConverter.MomentToKnM(t[i], units), UnitConverter.MomentToKnM(m2[i], units), UnitConverter.MomentToKnM(m3[i], units)));
+            list.Add(new FrameForceResult(obj[i], RequireFinite(UnitConverter.LengthToMeters(sta[i], units), "Sta"), lc[i],
+                RequireFinite(UnitConverter.ForceToKn(p[i], units), "P"),
+                RequireFinite(UnitConverter.ForceToKn(v2[i], units), "V2"),
+                RequireFinite(UnitConverter.ForceToKn(v3[i], units), "V3"),
+                RequireFinite(UnitConverter.MomentToKnM(t[i], units), "T"),
+                RequireFinite(UnitConverter.MomentToKnM(m2[i], units), "M2"),
+                RequireFinite(UnitConverter.MomentToKnM(m3[i], units), "M3")));
         }
         return Task.FromResult<IReadOnlyList<FrameForceResult>>(list);
     }
 
     public Task<IReadOnlyList<ShellForceResult>> GetShellForcesAsync(string name, string itemTypeElm = "Object", string? caseOrCombo = null, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(caseOrCombo)) SelectOutputCaseOrCombo(caseOrCombo);
+        using var _ = string.IsNullOrWhiteSpace(caseOrCombo) ? null : PushOutputSelection(caseOrCombo);
         var units = GetPresentUnits();
         int it = ParseItemTypeElm(itemTypeElm);
-        // Verified 26-arg signature: AreaForceShell(Name, ItemTypeElm, NumberResults, Obj, Elm, PointElm, LoadCase, StepType, StepNum, F11..FVM, M11..MAngle, V13..VAngle)
         object?[] args = new object?[26];
         args[0] = name; args[1] = it; args[2] = 0;
         for (int k = 3; k <= 7; k++) args[k] = Array.Empty<string>();
@@ -748,25 +952,29 @@ public sealed class EtabsApiGateway : IEtabsGateway
         var f11 = ToDoubles(args[9]); var f22 = ToDoubles(args[10]); var f12 = ToDoubles(args[11]);
         var m11 = ToDoubles(args[16]); var m22 = ToDoubles(args[17]); var m12 = ToDoubles(args[18]);
         var v13 = ToDoubles(args[22]); var v23 = ToDoubles(args[23]);
+        ValidateResultCountAndArrays(n, "Results.AreaForceShell", ("Obj", obj), ("Elm", elm), ("Pt", pt), ("LoadCase", lc), ("F11", f11), ("F22", f22), ("F12", f12), ("M11", m11), ("M22", m22), ("M12", m12), ("V13", v13), ("V23", v23));
 
-        // Moment per unit width = F*L / L = Force (kN·m/m = kN)
         var list = new List<ShellForceResult>(n);
         for (int i = 0; i < n; i++)
         {
             list.Add(new ShellForceResult(obj[i], elm[i], pt[i], lc[i],
-                UnitConverter.LineLoadToKnPerM(f11[i], units), UnitConverter.LineLoadToKnPerM(f22[i], units), UnitConverter.LineLoadToKnPerM(f12[i], units),
-                UnitConverter.ForceToKn(m11[i], units), UnitConverter.ForceToKn(m22[i], units), UnitConverter.ForceToKn(m12[i], units),
-                UnitConverter.LineLoadToKnPerM(v13[i], units), UnitConverter.LineLoadToKnPerM(v23[i], units)));
+                RequireFinite(UnitConverter.LineLoadToKnPerM(f11[i], units), "F11"),
+                RequireFinite(UnitConverter.LineLoadToKnPerM(f22[i], units), "F22"),
+                RequireFinite(UnitConverter.LineLoadToKnPerM(f12[i], units), "F12"),
+                RequireFinite(UnitConverter.ForceToKn(m11[i], units), "M11"),
+                RequireFinite(UnitConverter.ForceToKn(m22[i], units), "M22"),
+                RequireFinite(UnitConverter.ForceToKn(m12[i], units), "M12"),
+                RequireFinite(UnitConverter.LineLoadToKnPerM(v13[i], units), "V13"),
+                RequireFinite(UnitConverter.LineLoadToKnPerM(v23[i], units), "V23")));
         }
         return Task.FromResult<IReadOnlyList<ShellForceResult>>(list);
     }
 
     public Task<IReadOnlyList<ShellStressResult>> GetShellStressesAsync(string name, string itemTypeElm = "Object", string? caseOrCombo = null, CancellationToken ct = default)
     {
-        if (!string.IsNullOrWhiteSpace(caseOrCombo)) SelectOutputCaseOrCombo(caseOrCombo);
+        using var _ = string.IsNullOrWhiteSpace(caseOrCombo) ? null : PushOutputSelection(caseOrCombo);
         var units = GetPresentUnits();
         int it = ParseItemTypeElm(itemTypeElm);
-        // Verified 27-arg signature: AreaStressShell
         object?[] args = new object?[27];
         args[0] = name; args[1] = it; args[2] = 0;
         for (int k = 3; k <= 7; k++) args[k] = Array.Empty<string>();
@@ -778,14 +986,20 @@ public sealed class EtabsApiGateway : IEtabsGateway
         var s11t = ToDoubles(args[9]); var s22t = ToDoubles(args[10]); var s12t = ToDoubles(args[11]);
         var s11b = ToDoubles(args[16]); var s22b = ToDoubles(args[17]); var s12b = ToDoubles(args[18]);
         var s13 = ToDoubles(args[23]); var s23 = ToDoubles(args[24]);
+        ValidateResultCountAndArrays(n, "Results.AreaStressShell", ("Obj", obj), ("Elm", elm), ("Pt", pt), ("LoadCase", lc), ("S11Top", s11t), ("S22Top", s22t), ("S12Top", s12t), ("S11Bot", s11b), ("S22Bot", s22b), ("S12Bot", s12b), ("S13", s13), ("S23", s23));
 
         var list = new List<ShellStressResult>(n);
         for (int i = 0; i < n; i++)
         {
             list.Add(new ShellStressResult(obj[i], elm[i], pt[i], lc[i],
-                UnitConverter.StressToMpa(s11t[i], units), UnitConverter.StressToMpa(s22t[i], units), UnitConverter.StressToMpa(s12t[i], units),
-                UnitConverter.StressToMpa(s11b[i], units), UnitConverter.StressToMpa(s22b[i], units), UnitConverter.StressToMpa(s12b[i], units),
-                UnitConverter.StressToMpa(s13[i], units), UnitConverter.StressToMpa(s23[i], units)));
+                RequireFinite(UnitConverter.StressToMpa(s11t[i], units), "S11Top"),
+                RequireFinite(UnitConverter.StressToMpa(s22t[i], units), "S22Top"),
+                RequireFinite(UnitConverter.StressToMpa(s12t[i], units), "S12Top"),
+                RequireFinite(UnitConverter.StressToMpa(s11b[i], units), "S11Bot"),
+                RequireFinite(UnitConverter.StressToMpa(s22b[i], units), "S22Bot"),
+                RequireFinite(UnitConverter.StressToMpa(s12b[i], units), "S12Bot"),
+                RequireFinite(UnitConverter.StressToMpa(s13[i], units), "S13"),
+                RequireFinite(UnitConverter.StressToMpa(s23[i], units), "S23")));
         }
         return Task.FromResult<IReadOnlyList<ShellStressResult>>(list);
     }
@@ -946,27 +1160,131 @@ public sealed class EtabsApiGateway : IEtabsGateway
             throw new ArgumentException("At least one target member name is required.");
 
         string iface = isFrame ? "FrameObj" : "AreaObj";
-        var actions = cmd.TargetNames.Select(n => $"{iface}.SetModifiers('{n}', [{string.Join(", ", cmd.Modifiers.Select(m => m.ToString("F2", CultureInfo.InvariantCulture)))}])").ToList();
+        var plannedActions = cmd.TargetNames.Select(n => $"{iface}.SetModifiers('{n}', [{string.Join(", ", cmd.Modifiers.Select(m => m.ToString("F2", CultureInfo.InvariantCulture)))}])").ToList();
 
         if (cmd.DryRun)
         {
             var e = _audit.Record(cmd.Actor, "ApplyStiffnessModifiers", OperationMode.ModifiesModel, true, true, $"{cmd.MemberKind} x{cmd.TargetNames.Count}", "Dry-run preview.");
-            return Task.FromResult(new ModificationResult(true, true, false, "ApplyStiffnessModifiers", "dimensionless", $"Dry-run: would update {cmd.TargetNames.Count} {cmd.MemberKind}(s).", actions, e.EntryId));
+            return Task.FromResult(new ModificationResult(true, true, false, "ApplyStiffnessModifiers", "dimensionless", $"Dry-run: would update {cmd.TargetNames.Count} {cmd.MemberKind}(s).", plannedActions, e.EntryId));
         }
 
         EnsureModelUnlocked();
-        int updated = 0, lastRet = 0;
-        foreach (string target in cmd.TargetNames)
+        var succeeded = new List<string>();
+        var skipped = new List<string>();
+        string? failedTarget = null;
+        int lastRet = 0;
+
+        for (int i = 0; i < cmd.TargetNames.Count; i++)
         {
+            string target = cmd.TargetNames[i];
             // Verified ETABSv1.dll signature: SetModifiers(Name, ref Value[], eItemType ItemType = Objects(0))
             lastRet = ToInt(_transport.Invoke(iface, "SetModifiers", new object?[] { target, (double[])cmd.Modifiers.Clone(), 0 }, new[] { 1 }));
-            if (lastRet != 0) break;
-            updated++;
+            if (lastRet != 0)
+            {
+                failedTarget = target;
+                for (int j = i + 1; j < cmd.TargetNames.Count; j++) skipped.Add(cmd.TargetNames[j]);
+                break;
+            }
+            succeeded.Add(target);
         }
-        bool ok = lastRet == 0 && updated == cmd.TargetNames.Count;
+
+        bool ok = lastRet == 0 && succeeded.Count == cmd.TargetNames.Count;
+        var reportActions = new List<string>();
+        foreach (string s in succeeded) reportActions.Add($"APPLIED: {iface}.SetModifiers('{s}')");
+        if (failedTarget is not null) reportActions.Add($"FAILED (ret={lastRet}): {iface}.SetModifiers('{failedTarget}')");
+        foreach (string sk in skipped) reportActions.Add($"NOT ATTEMPTED: {iface}.SetModifiers('{sk}')");
+
+        string summary = ok
+            ? $"Updated all {succeeded.Count} {cmd.MemberKind}(s)."
+            : $"PARTIAL WRITE — applied {succeeded.Count}/{cmd.TargetNames.Count}; failed on '{failedTarget}' (ret={lastRet}); {skipped.Count} not attempted.";
         var entry = _audit.Record(cmd.Actor, "ApplyStiffnessModifiers", OperationMode.ModifiesModel, false, ok,
-            $"{cmd.MemberKind} x{cmd.TargetNames.Count}", ok ? $"Updated {updated} {cmd.MemberKind}(s)." : $"Stopped at {updated}/{cmd.TargetNames.Count} (ret={lastRet}).", lastRet);
-        return Task.FromResult(new ModificationResult(ok, false, updated > 0, "ApplyStiffnessModifiers", "dimensionless", entry.ResultSummary, actions, entry.EntryId, lastRet));
+            $"{cmd.MemberKind} x{cmd.TargetNames.Count}", summary, lastRet);
+        return Task.FromResult(new ModificationResult(ok, false, succeeded.Count > 0, "ApplyStiffnessModifiers", "dimensionless", summary, reportActions, entry.EntryId, lastRet));
+    }
+
+    private OutputSelectionScope PushOutputSelection(string caseOrCombo)
+    {
+        var savedCases = new List<(string Name, bool Selected)>();
+        var savedCombos = new List<(string Name, bool Selected)>();
+        bool captured = false;
+
+        // Snapshot current case/combo selections before modifying ETABS global output state.
+        try
+        {
+            object?[] cList = { 0, Array.Empty<string>() };
+            if (ToInt(_transport.Invoke("LoadCases", "GetNameList", cList, new[] { 0, 1 })) == 0)
+            {
+                foreach (string nm in ToStrings(cList[1]))
+                {
+                    object?[] q = { nm, false };
+                    if (ToInt(_transport.Invoke("Results.Setup", "GetCaseSelectedForOutput", q, new[] { 1 })) == 0)
+                        savedCases.Add((nm, Convert.ToBoolean(q[1], CultureInfo.InvariantCulture)));
+                }
+            }
+            object?[] kList = { 0, Array.Empty<string>() };
+            if (ToInt(_transport.Invoke("RespCombo", "GetNameList", kList, new[] { 0, 1 })) == 0)
+            {
+                foreach (string nm in ToStrings(kList[1]))
+                {
+                    object?[] q = { nm, false };
+                    if (ToInt(_transport.Invoke("Results.Setup", "GetComboSelectedForOutput", q, new[] { 1 })) == 0)
+                        savedCombos.Add((nm, Convert.ToBoolean(q[1], CultureInfo.InvariantCulture)));
+                }
+            }
+            captured = savedCases.Count > 0 || savedCombos.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            LogReadWarnings("SnapshotOutputSelection", new[] { ex.Message });
+        }
+
+        CheckRet(_transport.Invoke("Results.Setup", "DeselectAllCasesAndCombosForOutput", Array.Empty<object?>()), "Results.Setup.DeselectAll");
+        int rc = ToInt(_transport.Invoke("Results.Setup", "SetCaseSelectedForOutput", new object?[] { caseOrCombo, true }));
+        if (rc != 0)
+        {
+            int rCombo = ToInt(_transport.Invoke("Results.Setup", "SetComboSelectedForOutput", new object?[] { caseOrCombo, true }));
+            if (rCombo != 0)
+            {
+                RestoreOutputSelection(captured, savedCases, savedCombos);
+                throw new InvalidOperationException($"Could not select '{caseOrCombo}' for output (case ret={rc}, combo ret={rCombo}).");
+            }
+        }
+
+        return new OutputSelectionScope(() => RestoreOutputSelection(captured, savedCases, savedCombos));
+    }
+
+    private void RestoreOutputSelection(bool captured, List<(string Name, bool Selected)> savedCases, List<(string Name, bool Selected)> savedCombos)
+    {
+        if (!captured) return;
+        var restoreWarnings = new List<string>();
+        try
+        {
+            _transport.Invoke("Results.Setup", "DeselectAllCasesAndCombosForOutput", Array.Empty<object?>());
+            foreach (var (name, sel) in savedCases)
+            {
+                if (!sel) continue;
+                int r = ToInt(_transport.Invoke("Results.Setup", "SetCaseSelectedForOutput", new object?[] { name, true }));
+                if (r != 0) restoreWarnings.Add($"Restore case '{name}' returned {r}.");
+            }
+            foreach (var (name, sel) in savedCombos)
+            {
+                if (!sel) continue;
+                int r = ToInt(_transport.Invoke("Results.Setup", "SetComboSelectedForOutput", new object?[] { name, true }));
+                if (r != 0) restoreWarnings.Add($"Restore combo '{name}' returned {r}.");
+            }
+        }
+        catch (Exception ex)
+        {
+            restoreWarnings.Add($"Output selection restore failed: {ex.Message}");
+        }
+        LogReadWarnings("RestoreOutputSelection", restoreWarnings);
+    }
+
+    private sealed class OutputSelectionScope : IDisposable
+    {
+        private Action? _restore;
+        public OutputSelectionScope(Action restore) => _restore = restore;
+        public void Dispose() => Interlocked.Exchange(ref _restore, null)?.Invoke();
     }
 
     private void EnsureModelUnlocked()
@@ -976,16 +1294,29 @@ public sealed class EtabsApiGateway : IEtabsGateway
             throw new InvalidOperationException("ETABS model is LOCKED. Review analysis results and unlock manually in ETABS before modifying the model.");
     }
 
-    private void SelectOutputCaseOrCombo(string caseOrCombo)
+    private void LogReadWarnings(string op, IReadOnlyCollection<string> warnings)
     {
-        CheckRet(_transport.Invoke("Results.Setup", "DeselectAllCasesAndCombosForOutput", Array.Empty<object?>()), "Results.Setup.DeselectAll");
-        int rc = ToInt(_transport.Invoke("Results.Setup", "SetCaseSelectedForOutput", new object?[] { caseOrCombo, true }));
-        if (rc != 0)
+        if (warnings.Count == 0) return;
+        _audit.Record("Gateway", op, OperationMode.ReadOnly, false, true,
+            $"{warnings.Count} warning(s)", string.Join(" | ", warnings.Take(5)));
+    }
+
+    private static void ValidateResultCountAndArrays(int declaredCount, string op, params (string Name, Array Arr)[] arrays)
+    {
+        if (declaredCount < 0)
+            throw new InvalidOperationException($"{op} returned negative count {declaredCount}.");
+        foreach (var (name, arr) in arrays)
         {
-            int rCombo = ToInt(_transport.Invoke("Results.Setup", "SetComboSelectedForOutput", new object?[] { caseOrCombo, true }));
-            if (rCombo != 0)
-                throw new InvalidOperationException($"Could not select '{caseOrCombo}' for output (case ret={rc}, combo ret={rCombo}).");
+            if (arr.Length < declaredCount)
+                throw new InvalidOperationException($"{op} returned truncated array '{name}' (length {arr.Length} < declared {declaredCount}).");
         }
+    }
+
+    private static double RequireFinite(double val, string label)
+    {
+        if (!double.IsFinite(val))
+            throw new InvalidOperationException($"Non-finite numeric value encountered for '{label}': {val}.");
+        return val;
     }
 
     private string[] GetNameList(string iface)

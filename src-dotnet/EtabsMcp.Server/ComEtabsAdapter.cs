@@ -68,7 +68,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     public static ComEtabsAdapter CreateSafe() => new(CsiProductSpec.Safe);
 
     public CsiProductSpec Product => _product;
-    public bool IsConnected => _sapModel is not null;
+    public bool IsConnected { get { lock (_comSync) return _sapModel is not null; } }
 
     [SupportedOSPlatform("windows")]
     [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
@@ -116,70 +116,75 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
 
     public bool AttachToRunning(out string message)
     {
-        if (IsConnected)
+        lock (_comSync)
         {
-            message = $"Already connected to {_product.ProductName} ({_detectedVersion ?? "active session"}).";
-            return true;
-        }
-        if (!OperatingSystem.IsWindows())
-        {
-            message = $"{_product.ProductName} COM automation is only available on Windows.";
+            if (_sapModel is not null)
+            {
+                message = $"Already connected to {_product.ProductName} ({_detectedVersion ?? "active session"}).";
+                return true;
+            }
+            if (!OperatingSystem.IsWindows())
+            {
+                message = $"{_product.ProductName} COM automation is only available on Windows.";
+                return false;
+            }
+
+            // Strategy 1: Direct OLE GetActiveObject on verified CSI running object ProgID
+            try
+            {
+                int hrClsid = CLSIDFromProgID(_product.ObjectProgId, out Guid clsid);
+                if (hrClsid == 0)
+                {
+                    int hrObj = GetActiveObject(ref clsid, IntPtr.Zero, out object obj);
+                    if (hrObj == 0 && obj is not null)
+                    {
+                        return BindEtabsObject(obj, "AttachedToExisting", out message);
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through to CSI Helper
+            }
+
+            // Strategy 2: Verified CSI Helper.GetObject(ObjectProgId)
+            try
+            {
+                var (helperType, _) = ResolveHelperType();
+                if (helperType is not null)
+                {
+                    object? helper = Activator.CreateInstance(helperType);
+                    if (helper is not null)
+                    {
+                        try
+                        {
+                            object? obj = helperType.InvokeMember("GetObject", BindingFlags.InvokeMethod, null, helper, new object[] { _product.ObjectProgId });
+                            if (obj is not null)
+                                return BindEtabsObject(obj, "AttachedViaHelper", out message);
+                        }
+                        finally
+                        {
+                            if (Marshal.IsComObject(helper)) Marshal.ReleaseComObject(helper);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // No active instance found
+            }
+
+            string verList = string.Join("/", _product.KnownMajorVersions.Take(3).Select(v => $"v{v}"));
+            message = $"No running {_product.ProductName} ({verList}) instance found. Start {_product.ProductName} or call connect with launch_if_needed=true.";
             return false;
         }
-
-        // Strategy 1: Direct OLE GetActiveObject on verified CSI running object ProgID
-        try
-        {
-            int hrClsid = CLSIDFromProgID(_product.ObjectProgId, out Guid clsid);
-            if (hrClsid == 0)
-            {
-                int hrObj = GetActiveObject(ref clsid, IntPtr.Zero, out object obj);
-                if (hrObj == 0 && obj is not null)
-                {
-                    return BindEtabsObject(obj, "AttachedToExisting", out message);
-                }
-            }
-        }
-        catch
-        {
-            // Fall through to CSI Helper
-        }
-
-        // Strategy 2: Verified CSI Helper.GetObject(ObjectProgId)
-        try
-        {
-            var (helperType, _) = ResolveHelperType();
-            if (helperType is not null)
-            {
-                object? helper = Activator.CreateInstance(helperType);
-                if (helper is not null)
-                {
-                    try
-                    {
-                        object? obj = helperType.InvokeMember("GetObject", BindingFlags.InvokeMethod, null, helper, new object[] { _product.ObjectProgId });
-                        if (obj is not null)
-                            return BindEtabsObject(obj, "AttachedViaHelper", out message);
-                    }
-                    finally
-                    {
-                        if (Marshal.IsComObject(helper)) Marshal.ReleaseComObject(helper);
-                    }
-                }
-            }
-        }
-        catch
-        {
-            // No active instance found
-        }
-
-        string verList = string.Join("/", _product.KnownMajorVersions.Take(3).Select(v => $"v{v}"));
-        message = $"No running {_product.ProductName} ({verList}) instance found. Start {_product.ProductName} or call connect with launch_if_needed=true.";
-        return false;
     }
 
     public bool ConnectOrLaunch(bool attachToExisting, string? preferredVersion, string? programPath, out string message)
     {
-        if (attachToExisting && AttachToRunning(out message))
+        lock (_comSync)
+        {
+            if (attachToExisting && AttachToRunning(out message))
         {
             if (!string.IsNullOrWhiteSpace(preferredVersion) &&
                 int.TryParse(preferredVersion.Trim().TrimStart('v', 'V'), out int wantVer) &&
@@ -250,6 +255,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
             Detach();
             message = $"Failed to launch {_product.ProductName} from '{resolvedExe}': {ex.Message}";
             return false;
+        }
         }
     }
 
@@ -331,19 +337,22 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
 
     public void Detach()
     {
-        // Intentionally release COM references ONLY; NEVER call ApplicationExit.
-        if (OperatingSystem.IsWindows())
+        lock (_comSync)
         {
-            if (_sapModel is not null && Marshal.IsComObject(_sapModel))
-                Marshal.ReleaseComObject(_sapModel);
-            if (_etabsObject is not null && Marshal.IsComObject(_etabsObject))
-                Marshal.ReleaseComObject(_etabsObject);
+            // Intentionally release COM references ONLY; NEVER call ApplicationExit.
+            if (OperatingSystem.IsWindows())
+            {
+                if (_sapModel is not null && Marshal.IsComObject(_sapModel))
+                    Marshal.ReleaseComObject(_sapModel);
+                if (_etabsObject is not null && Marshal.IsComObject(_etabsObject))
+                    Marshal.ReleaseComObject(_etabsObject);
+            }
+            _sapModel = null;
+            _etabsObject = null;
+            _connectionMode = "Disconnected";
+            _detectedVersion = null;
+            _detectedMajorVersion = null;
         }
-        _sapModel = null;
-        _etabsObject = null;
-        _connectionMode = "Disconnected";
-        _detectedVersion = null;
-        _detectedMajorVersion = null;
     }
 
     public void Dispose() => Detach();
@@ -371,36 +380,39 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
 
     public EtabsStatus GetStatus()
     {
-        var installed = DiscoverInstalledVersions();
-        if (_sapModel is null)
-            return new EtabsStatus(false, "(not connected)", null, null, null, _connectionMode, null, installed,
-                $"Not attached to a running {_product.ProductName} instance (supports {string.Join(", ", _product.KnownMajorVersions.Take(3).Select(v => $"v{v}"))}).");
-        try
+        lock (_comSync)
         {
-            if (_detectedVersion is null) QueryVersionInfo();
-            string file = Convert.ToString(_sapModel.GetType().InvokeMember("GetModelFilename", BindingFlags.InvokeMethod, null, _sapModel, new object[] { true })) ?? "(unsaved)";
-            bool locked = Convert.ToBoolean(_sapModel.GetType().InvokeMember("GetModelIsLocked", BindingFlags.InvokeMethod, null, _sapModel, null));
-            string? unitsName = null;
+            var installed = DiscoverInstalledVersions();
+            if (_sapModel is null)
+                return new EtabsStatus(false, "(not connected)", null, null, null, _connectionMode, null, installed,
+                    $"Not attached to a running {_product.ProductName} instance (supports {string.Join(", ", _product.KnownMajorVersions.Take(3).Select(v => $"v{v}"))}).");
             try
             {
-                int uCode = Convert.ToInt32(_sapModel.GetType().InvokeMember("GetPresentUnits", BindingFlags.InvokeMethod, null, _sapModel, null));
-                unitsName = EtabsConstants.UnitsReverse.GetValueOrDefault(uCode, uCode.ToString(CultureInfo.InvariantCulture));
-            }
-            catch { /* optional */ }
+                if (_detectedVersion is null) QueryVersionInfo();
+                string file = Convert.ToString(_sapModel.GetType().InvokeMember("GetModelFilename", BindingFlags.InvokeMethod, null, _sapModel, new object[] { true })) ?? "(unsaved)";
+                bool locked = Convert.ToBoolean(_sapModel.GetType().InvokeMember("GetModelIsLocked", BindingFlags.InvokeMethod, null, _sapModel, null));
+                string? unitsName = null;
+                try
+                {
+                    int uCode = Convert.ToInt32(_sapModel.GetType().InvokeMember("GetPresentUnits", BindingFlags.InvokeMethod, null, _sapModel, null));
+                    unitsName = EtabsConstants.UnitsReverse.GetValueOrDefault(uCode, uCode.ToString(CultureInfo.InvariantCulture));
+                }
+                catch { /* optional */ }
 
-            return new EtabsStatus(
-                true,
-                string.IsNullOrWhiteSpace(file) ? "(unsaved)" : file,
-                locked,
-                _detectedVersion,
-                _detectedMajorVersion,
-                _connectionMode,
-                unitsName,
-                installed);
-        }
-        catch (Exception ex)
-        {
-            return new EtabsStatus(true, "(unable to query)", null, _detectedVersion, _detectedMajorVersion, _connectionMode, null, installed, ex.Message);
+                return new EtabsStatus(
+                    true,
+                    string.IsNullOrWhiteSpace(file) ? "(unsaved)" : file,
+                    locked,
+                    _detectedVersion,
+                    _detectedMajorVersion,
+                    _connectionMode,
+                    unitsName,
+                    installed);
+            }
+            catch (Exception ex)
+            {
+                return new EtabsStatus(true, "(unable to query)", null, _detectedVersion, _detectedMajorVersion, _connectionMode, null, installed, ex.Message);
+            }
         }
     }
 

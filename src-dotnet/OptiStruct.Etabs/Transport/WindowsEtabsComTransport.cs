@@ -20,6 +20,7 @@ public interface ICsiComTransport : IDisposable
     void AttachInProcessSapModel(object sapModel, string hostMode = "NativeCsiPlugin");
     void Detach();
     object? Invoke(string interfacePath, string methodName, object?[] args, int[]? byRefIndices = null);
+    bool HasMethod(string interfacePath, string methodName);
     IReadOnlyList<(int MajorVersion, string ExecutablePath)> DiscoverInstalledVersions();
 }
 
@@ -274,6 +275,59 @@ public sealed class WindowsEtabsComTransport : ICsiComTransport
             return target.GetType().InvokeMember(methodName, BindingFlags.InvokeMethod, null, target, args.Length == 0 ? null : args);
         }
     }
+
+    public bool HasMethod(string interfacePath, string methodName)
+    {
+        if (string.IsNullOrWhiteSpace(methodName) || !SafeSegment.IsMatch(methodName)) return false;
+        lock (_sync)
+        {
+            if (_sapModel is null) return false;
+            try
+            {
+                object target = _sapModel;
+                if (!string.IsNullOrWhiteSpace(interfacePath))
+                {
+                    foreach (string seg in interfacePath.Split('.'))
+                    {
+                        if (!SafeSegment.IsMatch(seg)) return false;
+                        target = target.GetType().InvokeMember(seg, BindingFlags.GetProperty, null, target, null)!;
+                        if (target is null) return false;
+                    }
+                }
+                if (target.GetType().GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase) is not null)
+                    return true;
+                if (OperatingSystem.IsWindows() && Marshal.IsComObject(target))
+                {
+                    IntPtr pDisp = Marshal.GetIDispatchForObject(target);
+                    try { return TryGetDispId(pDisp, methodName); }
+                    finally { Marshal.Release(pDisp); }
+                }
+                return false;
+            }
+            catch { return false; }
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool TryGetDispId(IntPtr pDisp, string methodName)
+    {
+        IntPtr vtable = Marshal.ReadIntPtr(pDisp);
+        IntPtr fnPtr = Marshal.ReadIntPtr(vtable, 5 * IntPtr.Size);
+        var getIds = Marshal.GetDelegateForFunctionPointer<GetIdsOfNamesDelegate>(fnPtr);
+        Guid iidNull = Guid.Empty;
+        string[] names = { methodName };
+        int[] dispIds = { -1 };
+        return getIds(pDisp, ref iidNull, names, 1, 0x0409, dispIds) == 0 && dispIds[0] != -1;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int GetIdsOfNamesDelegate(
+        IntPtr pDisp,
+        ref Guid riid,
+        [MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[] rgszNames,
+        uint cNames,
+        uint lcid,
+        [Out, MarshalAs(UnmanagedType.LPArray)] int[] rgDispId);
 
     public void Detach()
     {

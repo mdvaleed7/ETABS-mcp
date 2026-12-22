@@ -144,7 +144,7 @@
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
                             <ui:Button Content="Run Structural Model QA Audit" Appearance="Primary" Command="{Binding RunModelQaCommand}" />
                         </StackPanel>
-                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        <ui:DataGrid ItemsSource="{Binding QaChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
                 </TabItem>
 
@@ -211,7 +211,7 @@
                         <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
                             <StackPanel Orientation="Horizontal">
                                 <ui:TextBox Text="{Binding AssignTargetArea}" PlaceholderText="Area/Group Name" Width="150" Margin="0,0,8,0" />
-                                <ui:TextBox Text="{Binding NewPatternName}" PlaceholderText="Load Pattern" Width="130" Margin="0,0,8,0" />
+                                <ui:TextBox Text="{Binding AssignPatternName}" PlaceholderText="Load Pattern" Width="130" Margin="0,0,8,0" />
                                 <ui:TextBox Text="{Binding AssignAreaValueKpa}" PlaceholderText="Value (kN/m²)" Width="110" Margin="0,0,8,0" />
                                 <ui:ToggleSwitch IsChecked="{Binding DryRunWrites}" OnContent="Dry-Run" OffContent="Apply" Margin="0,0,10,0" />
                                 <ui:Button Content="Assign Uniform Area Load" Appearance="Primary" Command="{Binding AssignAreaLoadCommand}" />
@@ -228,7 +228,7 @@
                             <ui:Button Content="Extract ETABS Modal &amp; Drifts" Command="{Binding ExtractResultsCommand}" Margin="0,0,8,0" />
                             <ui:Button Content="Run Multi-Code Seismic Audit" Appearance="Primary" Command="{Binding RunSeismicCheckCommand}" />
                         </StackPanel>
-                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        <ui:DataGrid ItemsSource="{Binding SeismicChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
                 </TabItem>
 
@@ -285,11 +285,12 @@
                                 <ui:TextBox Text="{Binding RccFck}" PlaceholderText="fck (MPa)" Width="80" Margin="0,0,6,6" ToolTip="fck or f'c (MPa)" />
                                 <ui:TextBox Text="{Binding RccFy}" PlaceholderText="fy (MPa)" Width="80" Margin="0,0,6,6" ToolTip="Steel fy (MPa)" />
                                 <ui:TextBox Text="{Binding RccMu}" PlaceholderText="Mu (kN·m)" Width="90" Margin="0,0,6,6" ToolTip="Factored Mu (kN·m)" />
-                                <ui:TextBox Text="{Binding RccVu}" PlaceholderText="Vu (kN)" Width="85" Margin="0,0,10,6" ToolTip="Factored Vu (kN)" />
+                                <ui:TextBox Text="{Binding RccVu}" PlaceholderText="Vu (kN)" Width="85" Margin="0,0,8,6" ToolTip="Factored Vu (kN)" />
+                                <ComboBox ItemsSource="{Binding BeamSupports}" SelectedItem="{Binding RccSupport}" Width="145" Margin="0,0,10,6" ToolTip="Beam Support Condition" />
                                 <ui:Button Content="Run RCC Beam Check" Appearance="Primary" Command="{Binding RunRccBeamCommand}" Margin="0,0,0,6" />
                             </WrapPanel>
                         </ui:Card>
-                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        <ui:DataGrid ItemsSource="{Binding RccChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
                 </TabItem>
 
@@ -304,14 +305,17 @@
                                 <ui:TextBox Text="{Binding SteelTw}" PlaceholderText="tw (mm)" Width="70" Margin="0,0,6,6" />
                                 <ui:TextBox Text="{Binding SteelKlx}" PlaceholderText="KLx (m)" Width="75" Margin="0,0,6,6" />
                                 <ui:TextBox Text="{Binding SteelKly}" PlaceholderText="KLy (m)" Width="75" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelFy}" PlaceholderText="Fy (MPa)" Width="80" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelP}" PlaceholderText="P (kN)" Width="80" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelV}" PlaceholderText="V (kN)" Width="80" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelMx}" PlaceholderText="Mx (kN·m)" Width="85" Margin="0,0,10,6" />
+                                <ui:TextBox Text="{Binding SteelFy}" PlaceholderText="Fy (MPa)" Width="75" Margin="0,0,6,6" ToolTip="Yield strength Fy (MPa)" />
+                                <ui:TextBox Text="{Binding SteelE}" PlaceholderText="E (MPa)" Width="85" Margin="0,0,6,6" ToolTip="Elastic modulus E (MPa)" />
+                                <ui:TextBox Text="{Binding SteelT}" PlaceholderText="T (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored tension (kN)" />
+                                <ui:TextBox Text="{Binding SteelP}" PlaceholderText="P (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored compression (kN)" />
+                                <ui:TextBox Text="{Binding SteelV}" PlaceholderText="V (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored shear (kN)" />
+                                <ui:TextBox Text="{Binding SteelMx}" PlaceholderText="Mx (kN·m)" Width="80" Margin="0,0,6,6" ToolTip="Major axis moment Mx (kN·m)" />
+                                <ui:TextBox Text="{Binding SteelMy}" PlaceholderText="My (kN·m)" Width="80" Margin="0,0,10,6" ToolTip="Minor axis moment My (kN·m)" />
                                 <ui:Button Content="Run Steel I-Section Check" Appearance="Primary" Command="{Binding RunSteelCheckCommand}" Margin="0,0,0,6" />
                             </WrapPanel>
                         </ui:Card>
-                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        <ui:DataGrid ItemsSource="{Binding SteelChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
                 </TabItem>
 
@@ -322,16 +326,23 @@
                             <WrapPanel>
                                 <ui:TextBox Text="{Binding FndL}" PlaceholderText="L (m)" Width="75" Margin="0,0,6,6" />
                                 <ui:TextBox Text="{Binding FndB}" PlaceholderText="B (m)" Width="75" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding FndH}" PlaceholderText="H (mm)" Width="80" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding FndCol}" PlaceholderText="Col (m)" Width="75" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding FndSbc}" PlaceholderText="SBC (kPa)" Width="85" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding FndPserv}" PlaceholderText="P_s (kN)" Width="85" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding FndPult}" PlaceholderText="P_u (kN)" Width="85" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding FndKs}" PlaceholderText="ks (kN/m³)" Width="90" Margin="0,0,10,6" />
+                                <ui:TextBox Text="{Binding FndH}" PlaceholderText="H (mm)" Width="72" Margin="0,0,6,6" ToolTip="Footing thickness H (mm)" />
+                                <ui:TextBox Text="{Binding FndCover}" PlaceholderText="cov (mm)" Width="72" Margin="0,0,6,6" ToolTip="Effective cover (mm)" />
+                                <ui:TextBox Text="{Binding FndCol}" PlaceholderText="Col (m)" Width="68" Margin="0,0,6,6" ToolTip="Square column dimension (m)" />
+                                <ui:TextBox Text="{Binding FndFck}" PlaceholderText="fck (MPa)" Width="72" Margin="0,0,6,6" ToolTip="Concrete strength fck/f'c (MPa)" />
+                                <ui:TextBox Text="{Binding FndFy}" PlaceholderText="fy (MPa)" Width="72" Margin="0,0,6,6" ToolTip="Rebar fy (MPa)" />
+                                <ui:TextBox Text="{Binding FndSbc}" PlaceholderText="SBC (kPa)" Width="80" Margin="0,0,6,6" ToolTip="Allowable net bearing (kPa)" />
+                                <ui:TextBox Text="{Binding FndPserv}" PlaceholderText="P_s (kN)" Width="78" Margin="0,0,6,6" ToolTip="Service axial load (kN)" />
+                                <ui:TextBox Text="{Binding FndMxServ}" PlaceholderText="Mx_s" Width="64" Margin="0,0,6,6" ToolTip="Service Mx (kN·m)" />
+                                <ui:TextBox Text="{Binding FndMyServ}" PlaceholderText="My_s" Width="64" Margin="0,0,6,6" ToolTip="Service My (kN·m)" />
+                                <ui:TextBox Text="{Binding FndPult}" PlaceholderText="P_u (kN)" Width="78" Margin="0,0,6,6" ToolTip="Factored axial load (kN)" />
+                                <ui:TextBox Text="{Binding FndMxUlt}" PlaceholderText="Mx_u" Width="64" Margin="0,0,6,6" ToolTip="Factored Mx (kN·m)" />
+                                <ui:TextBox Text="{Binding FndMyUlt}" PlaceholderText="My_u" Width="64" Margin="0,0,6,6" ToolTip="Factored My (kN·m)" />
+                                <ui:TextBox Text="{Binding FndKs}" PlaceholderText="ks (kN/m³)" Width="86" Margin="0,0,10,6" ToolTip="Subgrade modulus ks (optional)" />
                                 <ui:Button Content="Run Footing Check" Appearance="Primary" Command="{Binding RunFootingCheckCommand}" Margin="0,0,0,6" />
                             </WrapPanel>
                         </ui:Card>
-                        <ui:DataGrid ItemsSource="{Binding ActiveChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
+                        <ui:DataGrid ItemsSource="{Binding FoundationChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
                 </TabItem>
 

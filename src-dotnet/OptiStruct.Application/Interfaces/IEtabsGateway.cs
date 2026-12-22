@@ -22,15 +22,14 @@ public interface IEtabsGateway : IDisposable
     Task<IReadOnlyList<MaterialDefinition>> GetMaterialsAsync(CancellationToken ct = default);
     Task<IReadOnlyList<FrameSectionDefinition>> GetFrameSectionsAsync(CancellationToken ct = default);
     Task<IReadOnlyList<AreaSectionDefinition>> GetAreaSectionsAsync(CancellationToken ct = default);
-    Task<IReadOnlyList<JointNode>> GetJointsAsync(int maxCount = 500, CancellationToken ct = default);
-    Task<IReadOnlyList<FrameMember>> GetFramesAsync(int maxCount = 500, CancellationToken ct = default);
-    Task<IReadOnlyList<AreaPanel>> GetAreasAsync(int maxCount = 500, CancellationToken ct = default);
+    Task<IReadOnlyList<JointNode>> GetJointsAsync(int maxCount = 0, CancellationToken ct = default);
+    Task<IReadOnlyList<FrameMember>> GetFramesAsync(int maxCount = 0, CancellationToken ct = default);
+    Task<IReadOnlyList<AreaPanel>> GetAreasAsync(int maxCount = 0, CancellationToken ct = default);
 
     Task<IReadOnlyList<LoadPatternDefinition>> GetLoadPatternsAsync(CancellationToken ct = default);
     Task<IReadOnlyList<LoadCaseDefinition>> GetLoadCasesAsync(CancellationToken ct = default);
     Task<IReadOnlyList<LoadComboDefinition>> GetLoadCombosAsync(CancellationToken ct = default);
-    Task<(IReadOnlyList<JointLoadAssignment> JointLoads, IReadOnlyList<FrameDistributedLoadAssignment> FrameLoads, IReadOnlyList<AreaUniformLoadAssignment> AreaLoads)>
-        GetLoadAssignmentsAsync(string? filterPattern = null, CancellationToken ct = default);
+    Task<LoadAssignmentsResult> GetLoadAssignmentsAsync(string? filterPattern = null, int maxPerCategory = 0, CancellationToken ct = default);
 
     // Analysis & Results (converted to canonical SI units!)
     Task<ModificationResult> RunAnalysisAsync(bool dryRun = false, string actor = "Application", CancellationToken ct = default);

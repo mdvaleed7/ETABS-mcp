@@ -24,7 +24,8 @@ using var gateway = new EtabsApiGateway(transport, audit);
 var workspace = new OptiStructWorkspaceService(gateway, audit);
 var registry = new OptiStructToolRegistry(workspace);
 
-using var legacyAdapter = new ComEtabsAdapter();
+// Single shared COM handle & lock across BOTH OptiStruct and legacy etabs_* MCP tools
+using var legacyAdapter = new SharedTransportEtabsAdapter(transport, disposeTransport: false);
 var legacyServer = new McpStdioServer(new EtabsToolHandlers(legacyAdapter));
 var server = new OptiStructMcpServer(registry, legacyServer);
 
@@ -36,9 +37,8 @@ if (args.Any(a => a.Equals("--list-tools", StringComparison.OrdinalIgnoreCase)))
     return 0;
 }
 
-// Best-effort attach on startup without ever spawning or closing ETABS
+// Best-effort attach on startup without ever spawning or closing ETABS (single transport!)
 transport.AttachToRunning(out _);
-legacyAdapter.AttachToRunning(out _);
 
 var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 Console.InputEncoding = utf8NoBom;

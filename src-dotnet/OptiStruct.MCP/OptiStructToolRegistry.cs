@@ -70,8 +70,8 @@ public sealed class OptiStructToolRegistry
                 Schema(new { max_per_category = I })),
             new("optistruct_get_load_patterns", "Model Inspection", "Read defined load patterns, pattern types, and self-weight multipliers.", OperationMode.ReadOnly, false, "dimensionless", Schema()),
             new("optistruct_get_load_cases_and_combos", "Model Inspection", "Read all load cases (with run status) and load combinations (with constituent terms and scale factors).", OperationMode.ReadOnly, false, "dimensionless", Schema()),
-            new("optistruct_get_load_assignments", "Model Inspection", "Read assigned joint forces (kN, kN·m), frame distributed loads (kN/m), and uniform area loads (kN/m^2).", OperationMode.ReadOnly, false, "kN, kN·m, kN/m, kN/m^2",
-                Schema(new { filter_pattern = S })),
+            new("optistruct_get_load_assignments", "Model Inspection", "Read assigned joint forces (kN, kN·m), frame distributed loads (kN/m), and uniform area loads (kN/m^2) with explicit truncation & warning reporting.", OperationMode.ReadOnly, false, "kN, kN·m, kN/m, kN/m^2",
+                Schema(new { filter_pattern = S, max_per_category = I })),
 
             // 3. Analysis & Results (7)
             new("optistruct_run_analysis", "Analysis", "Execute ETABS structural analysis (supports dry_run preview and logs to audit trail).", OperationMode.ModifiesModel, true, "N/A",
@@ -139,19 +139,14 @@ public sealed class OptiStructToolRegistry
                 "optistruct_get_materials" => await _ws.Gateway.GetMaterialsAsync(ct),
                 "optistruct_get_frame_sections" => await _ws.Gateway.GetFrameSectionsAsync(ct),
                 "optistruct_get_area_sections" => await _ws.Gateway.GetAreaSectionsAsync(ct),
-                "optistruct_get_structural_objects" => new
-                {
-                    joints = await _ws.Gateway.GetJointsAsync(Int(args, "max_per_category", 200), ct),
-                    frames = await _ws.Gateway.GetFramesAsync(Int(args, "max_per_category", 200), ct),
-                    areas = await _ws.Gateway.GetAreasAsync(Int(args, "max_per_category", 200), ct)
-                },
+                "optistruct_get_structural_objects" => await ReadStructuralObjectsAsync(Int(args, "max_per_category", 500), ct),
                 "optistruct_get_load_patterns" => await _ws.Gateway.GetLoadPatternsAsync(ct),
                 "optistruct_get_load_cases_and_combos" => new
                 {
                     load_cases = await _ws.Gateway.GetLoadCasesAsync(ct),
                     load_combos = await _ws.Gateway.GetLoadCombosAsync(ct)
                 },
-                "optistruct_get_load_assignments" => await ReadLoadAssignmentsAsync(OptStr(args, "filter_pattern"), ct),
+                "optistruct_get_load_assignments" => await _ws.Gateway.GetLoadAssignmentsAsync(OptStr(args, "filter_pattern"), Int(args, "max_per_category", 0), ct),
 
                 "optistruct_run_analysis" => await _ws.Gateway.RunAnalysisAsync(Bool(args, "dry_run", false), "MCP", ct),
                 "optistruct_get_modal_results" => await _ws.Gateway.GetModalResultsAsync(Str(args, "modal_case", "MODAL"), ct),
@@ -222,10 +217,25 @@ public sealed class OptiStructToolRegistry
         }
     }
 
-    private async Task<object> ReadLoadAssignmentsAsync(string? filter, CancellationToken ct)
+    private async Task<object> ReadStructuralObjectsAsync(int maxPerCategory, CancellationToken ct)
     {
-        var (j, f, a) = await _ws.Gateway.GetLoadAssignmentsAsync(filter, ct);
-        return new { joint_loads = j, frame_distributed_loads = f, area_uniform_loads = a };
+        var summary = await _ws.Gateway.GetModelSummaryAsync(ct);
+        var joints = await _ws.Gateway.GetJointsAsync(maxPerCategory, ct);
+        var frames = await _ws.Gateway.GetFramesAsync(maxPerCategory, ct);
+        var areas = await _ws.Gateway.GetAreasAsync(maxPerCategory, ct);
+        return new
+        {
+            joints,
+            frames,
+            areas,
+            totals = new { joints = summary.JointCount, frames = summary.FrameCount, areas = summary.AreaCount },
+            truncated = new
+            {
+                joints = joints.Count < summary.JointCount,
+                frames = frames.Count < summary.FrameCount,
+                areas = areas.Count < summary.AreaCount
+            }
+        };
     }
 
     private async Task<object> ReadReactionsAsync(string? jointName, string itemTypeElm, string? caseOrCombo, CancellationToken ct)

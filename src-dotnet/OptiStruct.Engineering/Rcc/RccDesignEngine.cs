@@ -88,10 +88,17 @@ public sealed class RccDesignEngine
 
         bool doublyRequired = muNmm > muLimNmm;
         double astReq;
+        bool astReqValid = true;
         if (!doublyRequired)
         {
             double disc = 1.0 - (4.6 * muNmm) / (fck * b * d * d);
-            astReq = disc >= 0 ? (0.5 * fck / fy) * (1.0 - Math.Sqrt(disc)) * b * d : double.PositiveInfinity;
+            if (disc >= 0)
+                astReq = (0.5 * fck / fy) * (1.0 - Math.Sqrt(disc)) * b * d;
+            else
+            {
+                astReq = double.NaN;
+                astReqValid = false;
+            }
         }
         else
         {
@@ -100,7 +107,7 @@ public sealed class RccDesignEngine
 
         double astMin = 0.85 * b * d / fy; // Cl. 26.5.1.1(a)
         double astMax = 0.04 * b * inp.OverallDepthMm; // Cl. 26.5.1.1(b)
-        double astDesign = Math.Max(astReq, astMin);
+        double astDesign = astReqValid ? Math.Max(astReq, astMin) : astMax;
         double astUsed = inp.ProvidedAstMm2.HasValue ? Math.Max(inp.ProvidedAstMm2.Value, astMin) : astDesign;
         double pt = Math.Clamp(100.0 * astUsed / (b * d), 0.15, 3.0);
 
@@ -140,9 +147,11 @@ public sealed class RccDesignEngine
         {
             new("RCC_B1", "Singly-Reinforced Flexural Limit (Mu / Mu,lim)", cFlex, inp.FactoredMomentKnM, muLimKnM, "kN·m",
                 muLimKnM > 0 ? inp.FactoredMomentKnM / muLimKnM : 999.0,
-                doublyRequired ? CheckStatus.Warning : CheckStatus.Pass,
+                (!astReqValid || (doublyRequired && astDesign > astMax)) ? CheckStatus.Fail : (doublyRequired ? CheckStatus.Warning : CheckStatus.Pass),
                 "Mu,lim = 0.36*fck*b*xu,max*(d - 0.42*xu,max)",
-                doublyRequired ? "Mu > Mu,lim: Doubly-reinforced section or deeper beam required." : "Singly-reinforced section adequate."),
+                !astReqValid ? "Section fails singly-reinforced discriminant; increase depth/concrete grade."
+                    : doublyRequired ? (astDesign > astMax ? "Doubly-reinforced tension steel exceeds 4% bD limit; increase section size." : "Mu > Mu,lim: Doubly-reinforced section or deeper beam required.")
+                    : "Singly-reinforced section adequate."),
             new("RCC_B2", "Maximum Tension Steel Cap (Ast <= 4% bD)", cSteel, astDesign, astMax, "mm²",
                 astDesign / astMax, astDesign <= astMax ? CheckStatus.Pass : CheckStatus.Fail,
                 "Ast,max = 0.04 * b * D"),
@@ -175,9 +184,9 @@ public sealed class RccDesignEngine
             new Dictionary<string, string>
             {
                 ["Mu,lim (kN·m)"] = muLimKnM.ToString("F2", CultureInfo.InvariantCulture),
-                ["Ast,req (mm²)"] = astReq.ToString("F1", CultureInfo.InvariantCulture),
+                ["Ast,req (mm²)"] = astReqValid ? astReq.ToString("F1", CultureInfo.InvariantCulture) : "Exceeds singly-reinforced limit",
                 ["Ast,min (mm²)"] = astMin.ToString("F1", CultureInfo.InvariantCulture),
-                ["Ast,design (mm²)"] = astDesign.ToString("F1", CultureInfo.InvariantCulture),
+                ["Ast,design (mm²)"] = astReqValid ? astDesign.ToString("F1", CultureInfo.InvariantCulture) : "Exceeds singly-reinforced limit",
                 ["tau_v / tau_c / tau_c,max (MPa)"] = $"{tauV:F3} / {tauC:F3} / {tauCMax:F3}",
                 ["Vus (kN)"] = vusKn.ToString("F2", CultureInfo.InvariantCulture),
                 ["Development Length Ld (mm)"] = ldMm.ToString("F0", CultureInfo.InvariantCulture)
@@ -205,10 +214,11 @@ public sealed class RccDesignEngine
 
         double rn = muNmm / (phiFlex * b * d * d);
         double disc = 1.0 - (2.0 * rn) / (0.85 * fc);
+        bool feasible = disc >= 0 && inp.FactoredMomentKnM <= phiMnMaxKnM;
         double a = disc >= 0 ? d * (1.0 - Math.Sqrt(disc)) : aMax;
-        double asReq = disc >= 0 ? (0.85 * fc * b * a) / fy : double.PositiveInfinity;
         double asMin = Math.Max(0.25 * Math.Sqrt(fc) / fy, 1.4 / fy) * b * d; // Cl. 9.6.1.2
-        double asDesign = Math.Max(asReq, asMin);
+        double asReq = disc >= 0 ? (0.85 * fc * b * a) / fy : double.NaN;
+        double asDesign = disc >= 0 ? Math.Max(asReq, asMin) : double.NaN;
 
         double vcKn = 0.17 * Math.Sqrt(fc) * b * d / 1000.0; // Cl. 22.5.5.1 (lambda=1.0 normalweight)
         double phiVcKn = phiShear * vcKn;
@@ -239,8 +249,8 @@ public sealed class RccDesignEngine
         return new CalculationReport(
             "OptiStruct.Engineering.Rcc", "RCC Rectangular Beam Design (ACI 318-19)", basis, DateTimeOffset.UtcNow,
             new Dictionary<string, string> { ["b x D (mm)"] = $"{b:F0} x {inp.OverallDepthMm:F0}", ["f'c / fy (MPa)"] = $"{fc:F1} / {fy:F0}", ["Mu (kN·m)"] = $"{inp.FactoredMomentKnM:F2}", ["Vu (kN)"] = $"{inp.FactoredShearKn:F2}" },
-            new Dictionary<string, string> { ["beta1"] = $"{beta1:F3}", ["phi*Mn,tc (kN·m)"] = $"{phiMnMaxKnM:F2}", ["As,req (mm²)"] = $"{asReq:F1}", ["As,min (mm²)"] = $"{asMin:F1}", ["As,design (mm²)"] = $"{asDesign:F1}", ["phi*Vc (kN)"] = $"{phiVcKn:F2}", ["Vs,req (kN)"] = $"{vsReqKn:F2}" },
-            checks, Array.Empty<string>());
+            new Dictionary<string, string> { ["beta1"] = $"{beta1:F3}", ["phi*Mn,tc (kN·m)"] = $"{phiMnMaxKnM:F2}", ["As,req (mm²)"] = double.IsFinite(asReq) ? $"{asReq:F1}" : "Exceeds tension-controlled limit", ["As,min (mm²)"] = $"{asMin:F1}", ["As,design (mm²)"] = double.IsFinite(asDesign) ? $"{asDesign:F1}" : "Exceeds tension-controlled limit", ["phi*Vc (kN)"] = $"{phiVcKn:F2}", ["Vs,req (kN)"] = $"{vsReqKn:F2}" },
+            checks, feasible ? Array.Empty<string>() : new[] { "Factored moment exceeds singly-reinforced tension-controlled capacity phi*Mn,tc; add compression steel or enlarge section." });
     }
 
     private static CalculationReport DesignBeamEurocode2(RccBeamInput inp, double d)
@@ -283,6 +293,16 @@ public sealed class RccDesignEngine
                 (vEdN / 1000.0) > vRdcKn ? "Design shear links required (VEd > VRd,c)." : "Minimum links govern.")
         };
 
+        var ec2Warnings = new List<string>();
+        if (fck > 50.0)
+        {
+            ec2Warnings.Add($"fck = {fck:F0} MPa exceeds 50 MPa; EN 1992-1-1 Cl. 3.1.7 reduces eta/lambda above C50/60.");
+            checks.Add(new EngineeringCheckItem(
+                "EC2_FCK_LIMIT", "Concrete Grade Scope (fck <= 50 MPa for standard eta/lambda)",
+                cFlex with { IsVerified = false, VerificationNote = "High-strength concrete (fck > 50 MPa) requires EN 1992-1-1 Eq. (3.19)-(3.22) eta/lambda reduction." },
+                fck, 50.0, "MPa", fck / 50.0, CheckStatus.RequiresVerification, "fck <= 50 MPa"));
+        }
+
         var basis = new DesignBasis(
             DesignJurisdiction.Eurocode, "EN 1992-1-1", "2004", "SI (mm, kN, kN·m, MPa)",
             new[] { "fck <= 50 MPa, alpha_cc = 0.85, gamma_c = 1.50, gamma_s = 1.15." },
@@ -292,7 +312,7 @@ public sealed class RccDesignEngine
             "OptiStruct.Engineering.Rcc", "RCC Rectangular Beam Design (Eurocode 2)", basis, DateTimeOffset.UtcNow,
             new Dictionary<string, string> { ["b x D (mm)"] = $"{b:F0} x {inp.OverallDepthMm:F0}", ["fck / fyk (MPa)"] = $"{fck:F0} / {fyk:F0}", ["MEd (kN·m)"] = $"{inp.FactoredMomentKnM:F2}", ["VEd (kN)"] = $"{inp.FactoredShearKn:F2}" },
             new Dictionary<string, string> { ["K"] = $"{k:F4}", ["z (mm)"] = $"{z:F1}", ["As,design (mm²)"] = $"{asDesign:F1}", ["VRd,c (kN)"] = $"{vRdcKn:F2}", ["fcd / fyd (MPa)"] = $"{fcd:F2} / {fyd:F2}" },
-            checks, Array.Empty<string>());
+            checks, ec2Warnings);
     }
 
     public CalculationReport CheckShortColumn(RccColumnInput input)

@@ -530,7 +530,7 @@ public sealed partial class EtabsToolHandlers
         return Ok(new
         {
             applied_to_model = false,
-            note = "Calculation-only helper: does not modify ETABS load cases directly. Use etabs_define_response_spectrum or optistruct_assign_rsa_scale to apply verified scale factors.",
+            note = "Calculation-only helper: does not modify ETABS load cases directly. Use etabs_define_response_spectrum to apply verified scale factors.",
             is1893_parameters = new { zone = zone.ToUpperInvariant(), Z_zone_factor = z, I_importance = importanceFactor, R_response_reduction = responseReduction, soil_type = soilType, structure_type = structureType, damping_ratio = dampingRatio, damping_correction = Math.Round(dampFactor, 4), damping_basis = "IS 1893 (Part 1):2016 Table 3 linear interpolation" },
             scale_factor = new { formula = "SF = Z * I * g / (2R)", value_5pct_damp = Math.Round(sf, 4), value_corrected = Math.Round(sfDamped, 4), units = applyScaleToRsa ? "m/s^2 (kN_m_C)" : "ft/s^2 (use value / 0.3048)" },
             load_cases = new { EQX = loadCaseX, EQY = loadCaseY, modal_case = modalCase }

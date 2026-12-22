@@ -182,8 +182,12 @@ public sealed class SteelDesignEngine
     private static CalculationReport CheckEurocode3(SteelMemberInput inp, SectionProperties sp, double dWeb, double avMm2)
     {
         const double gm0 = 1.00, gm1 = 1.00;
-        double nbMaj = sp.AreaMm2 * PerryRobertsonFcd(inp.FyMpa, inp.ElasticModulusMpa, (inp.EffectiveLengthMajorM * 1000.0) / sp.RxMm, 0.34, gm1) / 1000.0;
-        double nbMin = sp.AreaMm2 * PerryRobertsonFcd(inp.FyMpa, inp.ElasticModulusMpa, (inp.EffectiveLengthMinorM * 1000.0) / sp.RyMm, 0.49, gm1) / 1000.0;
+        // EN 1993-1-1 Table 6.2 welded I-sections: tf <= 40 mm -> y-y curve b (0.34), z-z curve c (0.49); tf > 40 mm -> y-y curve c (0.49), z-z curve d (0.76)
+        double alphaMajor = inp.FlangeThicknessMm <= 40.0 ? 0.34 : 0.49;
+        double alphaMinor = inp.FlangeThicknessMm <= 40.0 ? 0.49 : 0.76;
+        string curveLabel = inp.FlangeThicknessMm <= 40.0 ? "curves b/c (tf <= 40 mm)" : "curves c/d (tf > 40 mm)";
+        double nbMaj = sp.AreaMm2 * PerryRobertsonFcd(inp.FyMpa, inp.ElasticModulusMpa, (inp.EffectiveLengthMajorM * 1000.0) / sp.RxMm, alphaMajor, gm1) / 1000.0;
+        double nbMin = sp.AreaMm2 * PerryRobertsonFcd(inp.FyMpa, inp.ElasticModulusMpa, (inp.EffectiveLengthMinorM * 1000.0) / sp.RyMm, alphaMinor, gm1) / 1000.0;
         double nbRd = Math.Min(nbMaj, nbMin);
         double nplRd = sp.AreaMm2 * inp.FyMpa / (gm0 * 1000.0);
         double vplRd = avMm2 * (inp.FyMpa / Math.Sqrt(3.0)) / (gm0 * 1000.0);
@@ -199,7 +203,7 @@ public sealed class SteelDesignEngine
         {
             new("EC3_1", "Compression Buckling (NEd / Nb,Rd)", cEc3, inp.FactoredCompressionKn, nbRd, "kN",
                 inp.FactoredCompressionKn / nbRd, inp.FactoredCompressionKn <= nbRd ? CheckStatus.Pass : CheckStatus.Fail,
-                "EN 1993-1-1 Cl. 6.3.1.2 curves b/c, gamma_M1 = 1.00"),
+                $"EN 1993-1-1 Table 6.2 & Cl. 6.3.1.2 {curveLabel}, gamma_M1 = 1.00"),
             new("EC3_2", "Plastic Shear (VEd / Vpl,Rd)", cEc3, inp.FactoredShearKn, vplRd, "kN",
                 inp.FactoredShearKn / vplRd, inp.FactoredShearKn <= vplRd ? CheckStatus.Pass : CheckStatus.Fail,
                 "Vpl,Rd = Av*(fy/sqrt(3))/gamma_M0"),
@@ -211,9 +215,12 @@ public sealed class SteelDesignEngine
             new[] { "Recommended Eurocode partial factors gamma_M0 = 1.00, gamma_M1 = 1.00." },
             new[] { "Verify National Annex gamma_M factors and Annex A/B k_ij interaction factors for unbraced beam-columns." });
 
+        var ec3Warnings = inp.FactoredTensionKn > 0 && inp.FactoredCompressionKn > 0
+            ? new[] { "Both tension and compression are nonzero; envelope check uses governing axial term separately." }
+            : Array.Empty<string>();
         return new CalculationReport("OptiStruct.Engineering.Steel", "Steel I-Section Check (Eurocode 3)", basis, DateTimeOffset.UtcNow,
-            new Dictionary<string, string> { ["Section"] = $"{inp.DepthMm:F0}x{inp.FlangeWidthMm:F0}", ["fy (MPa)"] = $"{inp.FyMpa:F0}" },
+            new Dictionary<string, string> { ["Section"] = $"{inp.DepthMm:F0}x{inp.FlangeWidthMm:F0} tf={inp.FlangeThicknessMm:F1}", ["fy (MPa)"] = $"{inp.FyMpa:F0}", ["Buckling Curves"] = curveLabel },
             new Dictionary<string, string> { ["Nb,Rd (kN)"] = $"{nbRd:F1}", ["Vpl,Rd (kN)"] = $"{vplRd:F1}", ["Mpl,Rd,x (kN·m)"] = $"{mplX:F1}", ["Interaction"] = $"{util:F3}" },
-            checks, Array.Empty<string>());
+            checks, ec3Warnings);
     }
 }

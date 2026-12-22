@@ -121,6 +121,97 @@ public class EngineeringBenchmarkTests
     }
 
     [Fact]
+    public void Foundation_OneWayShear_Uses_ConcreteOnly_Capacity_And_EC2_Rounded_2d_PunchingArea()
+    {
+        var fnd = new FoundationDesignEngine();
+
+        // Shallow footing (H=250 mm, cov=75 mm -> d=175 mm) with high factored load:
+        // IS 456: tau_c << tau_v < tau_c,max MUST FAIL concrete-only one-way shear (FND_ONEWAY) and propagate RCC_B1.
+        var isShallow = fnd.DesignFooting(new FootingDesignInput(
+            DesignJurisdiction.IS_BIS, FootingType.Isolated, 2.8, 2.8, 250, 75, 0.40, 0.40, 25, 500, 200,
+            1200, 0, 0, 1800, 0, 0, SubgradeModulusKnPerM3: 25000));
+        var isOneWay = isShallow.Checks.Single(c => c.CheckId == "FND_ONEWAY");
+        Assert.Equal(CheckStatus.Fail, isOneWay.Status);
+        // tau_c,max for M25 = 3.1 MPa -> 542.5 kN/m; concrete-only Vc must be far lower (< 200 kN/m).
+        Assert.True(isOneWay.CapacityOrLimit < 200.0);
+        Assert.Contains(isShallow.Checks, c => c.CheckId == "RCC_B1");
+        var isB1 = isShallow.Checks.Single(c => c.CheckId == "RCC_B1");
+        Assert.Equal(CheckStatus.Warning, isB1.Status); // Mu=165.3 > Mu,lim=101.7 kN·m/m (Ast <= 4% bD, so beam check warns doubly-reinforced)
+        Assert.True(isB1.Demand > isB1.CapacityOrLimit);
+        Assert.Equal(CheckStatus.Fail, isShallow.OverallStatus);
+        Assert.All(isShallow.Checks, c => Assert.Equal(DesignJurisdiction.IS_BIS, c.Reference.Jurisdiction));
+
+        // ACI 318-19 concrete-only one-way shear: phi*Vc = 0.75 * 0.17 * sqrt(f'c) * 1000 * d / 1000
+        // f'c = 25 MPa, d = 175 mm -> 0.75 * 0.17 * 5 * 175 = 111.5625 kN/m
+        var aciShallow = fnd.DesignFooting(new FootingDesignInput(
+            DesignJurisdiction.US_ACI_AISC, FootingType.Isolated, 2.8, 2.8, 250, 75, 0.40, 0.40, 25, 420, 200,
+            1200, 0, 0, 1800, 0, 0, SubgradeModulusKnPerM3: 25000));
+        var aciOneWay = aciShallow.Checks.Single(c => c.CheckId == "FND_ONEWAY");
+        Assert.Equal(111.5625, aciOneWay.CapacityOrLimit, precision: 3);
+        Assert.Equal(CheckStatus.Fail, aciOneWay.Status);
+        Assert.Contains(aciShallow.Checks, c => c.CheckId == "ACI_B1");
+
+        // EC2 EN 1992-1-1 Fig. 6.13 rounded 2d punching deduction area:
+        // c1=0.4 m, c2=0.4 m, d=0.4 m -> 2d = 0.8 m
+        // Rounded = 0.4*0.4 + 2*(0.4+0.4)*0.8 + pi*0.8^2 = 0.16 + 1.28 + 2.010619 = 3.4506 m²
+        // (Square (c1+4d)*(c2+4d) would have been 4.000 m² — unconservatively larger!)
+        var ec2 = fnd.DesignFooting(new FootingDesignInput(
+            DesignJurisdiction.Eurocode, FootingType.Isolated, 3.0, 3.0, 475, 75, 0.40, 0.40, 30, 500, 200,
+            1000, 0, 0, 1450, 0, 0, SubgradeModulusKnPerM3: 25000));
+        double expectedArea = 0.4 * 0.4 + 2.0 * (0.4 + 0.4) * 0.8 + Math.PI * 0.8 * 0.8;
+        double actualArea = double.Parse(ec2.Outputs["Punch Deduct Area (m²)"], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(expectedArea, actualArea, precision: 3);
+        Assert.True(actualArea < 4.0);
+        Assert.Contains(ec2.Checks, c => c.CheckId == "EC2_B1");
+    }
+
+    [Fact]
+    public void RccBeam_Handles_Extreme_Moment_Without_Infinity_And_Flags_EC2_Fck_Over_50()
+    {
+        var rcc = new RccDesignEngine();
+
+        // Extreme ACI moment forces disc < 0 -> no "Infinity" in outputs, ACI_B1 fails
+        var aciExtreme = rcc.DesignBeam(new RccBeamInput(DesignJurisdiction.US_ACI_AISC, 250, 400, 40, 5.0, 25, 420, 900, 100));
+        Assert.Equal(CheckStatus.Fail, aciExtreme.Checks.Single(c => c.CheckId == "ACI_B1").Status);
+        Assert.DoesNotContain("Infinity", string.Join(" ", aciExtreme.Outputs.Values), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("∞", string.Join(" ", aciExtreme.Outputs.Values));
+        Assert.Contains("Exceeds", aciExtreme.Outputs["As,req (mm²)"]);
+
+        // Extreme IS 456 moment forcing doubly-reinforced Ast > 4% bD -> RCC_B1 must FAIL (not Warning)
+        var isExtreme = rcc.DesignBeam(new RccBeamInput(DesignJurisdiction.IS_BIS, 250, 400, 40, 5.0, 25, 500, 900, 100));
+        Assert.Equal(CheckStatus.Fail, isExtreme.Checks.Single(c => c.CheckId == "RCC_B1").Status);
+        Assert.DoesNotContain("Infinity", string.Join(" ", isExtreme.Outputs.Values), StringComparison.OrdinalIgnoreCase);
+
+        // EC2 fck = 60 MPa > 50 MPa must emit EC2_FCK_LIMIT with RequiresVerification
+        var ecHigh = rcc.DesignBeam(new RccBeamInput(DesignJurisdiction.Eurocode, 300, 550, 40, 6.0, 60, 500, 180, 140));
+        var limitCheck = ecHigh.Checks.Single(c => c.CheckId == "EC2_FCK_LIMIT");
+        Assert.Equal(CheckStatus.RequiresVerification, limitCheck.Status);
+        Assert.Equal(CheckStatus.RequiresVerification, ecHigh.OverallStatus);
+    }
+
+    [Fact]
+    public void Steel_EC3_ThickFlange_Over_40mm_Selects_Lower_Buckling_Curves_c_and_d()
+    {
+        var steel = new SteelDesignEngine();
+        // Same overall geometry and slenderness except tf=30mm (curves b/c) vs tf=50mm (curves c/d)
+        var thin = steel.CheckISectionMember(new SteelMemberInput(DesignJurisdiction.Eurocode, 600, 300, 30, 16, 6.0, 6.0, 355, 210000, 0, 500, 100, 0));
+        var thick = steel.CheckISectionMember(new SteelMemberInput(DesignJurisdiction.Eurocode, 600, 300, 50, 16, 6.0, 6.0, 355, 210000, 0, 500, 100, 0));
+
+        // Compare buckling reduction factor (Nb,Rd / Area) so flange area difference doesn't mask curve change
+        double aThin = (600 - 60) * 16 + 2 * 300 * 30;
+        double aThick = (600 - 100) * 16 + 2 * 300 * 50;
+        double stressThin = thin.Checks.Single(c => c.CheckId == "EC3_1").CapacityOrLimit * 1000.0 / aThin;
+        double stressThick = thick.Checks.Single(c => c.CheckId == "EC3_1").CapacityOrLimit * 1000.0 / aThick;
+        Assert.Contains("curves b/c", thin.Inputs["Buckling Curves"]);
+        Assert.Contains("curves c/d", thick.Inputs["Buckling Curves"]);
+        Assert.True(stressThick < stressThin, $"Expected thick flange buckling stress {stressThick:F2} MPa < thin {stressThin:F2} MPa.");
+
+        // Nonzero tension + compression simultaneously should emit explicit warning
+        var both = steel.CheckISectionMember(new SteelMemberInput(DesignJurisdiction.Eurocode, 450, 200, 14, 8, 6.0, 3.0, 345, 200000, 100, 200, 50, 0));
+        Assert.Contains(both.Warnings, w => w.Contains("tension and compression", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Seismic_Table3_Damping_Interpolation_And_Performance_Audit_Match_IS1893()
     {
         // IS 1893:2016 Table 3: 0% -> 3.20, 2% -> 1.40, 3.5% -> 1.20 (midpoint), 5% -> 1.00, 7% -> 0.90, 10% -> 0.80

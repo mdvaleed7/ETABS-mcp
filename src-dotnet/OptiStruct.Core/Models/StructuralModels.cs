@@ -132,6 +132,16 @@ public sealed record AreaUniformLoadAssignment(
     int Direction,
     double ValueKpa);
 
+public sealed record LoadAssignmentsResult(
+    IReadOnlyList<JointLoadAssignment> JointLoads,
+    IReadOnlyList<FrameDistributedLoadAssignment> FrameLoads,
+    IReadOnlyList<AreaUniformLoadAssignment> AreaLoads,
+    int TotalJoints,
+    int TotalFrames,
+    int TotalAreas,
+    bool IsTruncated,
+    IReadOnlyList<string> Warnings);
+
 public sealed record AnalysisCaseStatus(
     string CaseName,
     int StatusCode,
