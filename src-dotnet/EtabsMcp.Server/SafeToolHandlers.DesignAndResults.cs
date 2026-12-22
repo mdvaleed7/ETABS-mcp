@@ -224,8 +224,10 @@ public sealed partial class SafeToolHandlers
     {
         try
         {
-            if (!ValidCapacity(allowableCompression) || !ValidCapacity(allowableTension))
-                return Err("Pile allowable compression and tension, when supplied, must be finite and positive.");
+            if (!ValidCapacity(allowableCompression))
+                return Err("Pile allowable compression, when supplied, must be finite and positive.");
+            if (allowableTension.HasValue && (!double.IsFinite(allowableTension.Value) || allowableTension.Value < 0))
+                return Err("Pile allowable tension, when supplied, must be finite and nonnegative; zero permits no uplift.");
             EnsureConnected();
             if (!string.IsNullOrWhiteSpace(caseOrCombo))
                 SelectSingleCaseOrCombo(caseOrCombo);
@@ -258,6 +260,7 @@ public sealed partial class SafeToolHandlers
             var m2 = components[4]!;
             var m3 = components[5]!;
 
+            // Absolute numerical noise floor in the model's present force/moment units.
             const double meshZeroTolerance = 1e-8;
             double maxComp = 0.0, maxTens = 0.0;
             int compFailures = 0, tensFailures = 0, excludedMeshRows = 0, unassessedRows = 0;
@@ -281,7 +284,9 @@ public sealed partial class SafeToolHandlers
                 if (tens > maxTens) maxTens = tens;
 
                 bool compFail = allowableCompression.HasValue && comp > allowableCompression.Value;
-                bool tensFail = allowableTension.HasValue && tens > allowableTension.Value;
+                // A zero uplift limit still allows only the documented numerical noise floor.
+                bool tensFail = allowableTension.HasValue &&
+                    tens > (allowableTension.Value == 0.0 ? meshZeroTolerance : allowableTension.Value);
                 if (compFail) compFailures++;
                 if (tensFail) tensFailures++;
 
@@ -309,6 +314,7 @@ public sealed partial class SafeToolHandlers
                 total_records = rows.Count,
                 source_records = n,
                 excluded_zero_mesh_records = excludedMeshRows,
+                zero_tension_noise_tolerance = meshZeroTolerance,
                 not_checked_records = unassessedRows,
                 max_compression = Math.Round(maxComp, 4),
                 max_tension_uplift = Math.Round(maxTens, 4),

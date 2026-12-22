@@ -13,7 +13,8 @@ public sealed class SafeDesignEvidenceTests
         var h = new SafeToolHandlers(fake);
         AssertError(h.CheckPileReactions(allowableCompression: 100), "No pile");
         AssertError(h.CheckPileReactions(allowableCompression: 0), "finite and positive");
-        AssertError(h.CheckPileReactions(allowableTension: double.NaN), "finite and positive");
+        AssertError(h.CheckPileReactions(allowableTension: double.NaN), "finite and nonnegative");
+        AssertError(h.CheckPileReactions(allowableTension: -1), "finite and nonnegative");
 
         double mesh = 0;
         double actual = 5;
@@ -32,6 +33,15 @@ public sealed class SafeDesignEvidenceTests
         Assert.Equal("PASS", data.GetProperty("overall").GetString());
         Assert.Equal(1, data.GetProperty("total_records").GetInt32());
         Assert.Equal(1, data.GetProperty("excluded_zero_mesh_records").GetInt32());
+        actual = -1e-9;  // noise: no meaningful uplift
+        using var noUplift = JsonDocument.Parse(h.CheckPileReactions(allowableCompression: 100, allowableTension: 0));
+        Assert.Equal("PASS", noUplift.RootElement.GetProperty("data").GetProperty("overall").GetString());
+        actual = -0.01;
+        using var uplift = JsonDocument.Parse(h.CheckPileReactions(allowableCompression: 100, allowableTension: 0));
+        var upliftData = uplift.RootElement.GetProperty("data");
+        Assert.Equal("FAIL", upliftData.GetProperty("overall").GetString());
+        Assert.Equal(1, upliftData.GetProperty("tension_failures").GetInt32());
+        actual = 5;
         mesh = 1;
         AssertError(h.CheckPileReactions(allowableCompression: 100), "no object identifier");
         mesh = 0;
