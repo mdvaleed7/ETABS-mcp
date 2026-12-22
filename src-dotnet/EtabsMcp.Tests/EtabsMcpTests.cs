@@ -8,6 +8,7 @@ internal sealed class FakeEtabsAdapter : IEtabsAdapter
 {
     public bool IsConnected { get; set; } = true;
     public bool DetachCalled { get; private set; }
+    public int AttachCalls {get; private set;}
     public bool ApplicationExitCalled { get; private set; }
     public string VersionString { get; set; } = "24.0.0";
     public int MajorVersion { get; set; } = 24;
@@ -31,7 +32,7 @@ internal sealed class FakeEtabsAdapter : IEtabsAdapter
     public Func<string, bool, int>? OnSetCaseSelected { get; set; }
     public Func<StoryDriftTableResult>? OnGetDrifts { get; set; }
 
-    public bool AttachToRunning(out string message) { message = $"Attached to ETABS {VersionString}"; return IsConnected; }
+    public bool AttachToRunning(out string message) { AttachCalls++; message = $"Attached to ETABS {VersionString}"; return IsConnected; }
     public bool ConnectOrLaunch(bool attachToExisting, string? preferredVersion, string? programPath, out string message)
     {
         if (!string.IsNullOrWhiteSpace(preferredVersion) && int.TryParse(preferredVersion.TrimStart('v', 'V'), out int v))

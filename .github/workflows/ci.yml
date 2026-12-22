@@ -13,7 +13,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: |
-            8.0.428
+            8.0.x
             10.0.405
-      - name: Build and test OptiStruct.ETABS solution (all 11 projects)
-        run: dotnet test OptiStruct.ETABS.sln -c Release --nologo
+      - name: Build solution (compile-only CSI contract without vendor DLLs)
+        run: dotnet build OptiStruct.ETABS.sln -c Release --nologo
+      - name: Test solution
+        run: dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
+      - name: Audit dependencies
+        run: dotnet list OptiStruct.ETABS.sln package --vulnerable --include-transitive

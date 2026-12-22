@@ -11,12 +11,14 @@ namespace EtabsMcp.Server;
 public sealed partial class SafeToolHandlers
 {
     private readonly IEtabsAdapter _safe;
+    private readonly bool _autoAttach;
     internal EtabsStatus GetSessionStatusForSafety() => _safe.GetStatus();
     private readonly CsiPluginBuilderTools _pluginBuilder;
 
-    public SafeToolHandlers(IEtabsAdapter safeAdapter)
+    public SafeToolHandlers(IEtabsAdapter safeAdapter, bool autoAttach = true)
     {
         _safe = safeAdapter;
+        _autoAttach = autoAttach;
         _pluginBuilder = new CsiPluginBuilderTools(safeAdapter, CsiProductSpec.Safe);
     }
 
@@ -30,6 +32,7 @@ public sealed partial class SafeToolHandlers
     private void EnsureConnected(bool allowLaunch = false, string? preferredVersion = null, string? programPath = null)
     {
         if (_safe.IsConnected) return;
+        if (!_autoAttach) throw new InvalidOperationException("Automatic attachment disabled; explicitly connect first.");
         bool ok = allowLaunch
             ? _safe.ConnectOrLaunch(attachToExisting: true, preferredVersion, programPath, out string msg)
             : _safe.AttachToRunning(out msg);
@@ -84,7 +87,7 @@ public sealed partial class SafeToolHandlers
 
     public string GetStatus()
     {
-        if (!_safe.IsConnected) _safe.AttachToRunning(out _);
+        if (_autoAttach && !_safe.IsConnected) _safe.AttachToRunning(out _);
         var st = _safe.GetStatus();
         return Ok(new
         {

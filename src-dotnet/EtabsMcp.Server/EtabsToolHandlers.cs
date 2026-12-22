@@ -14,12 +14,14 @@ public sealed partial class EtabsToolHandlers
     public static readonly IReadOnlyDictionary<string, double[]> AreaPresets = EtabsConstants.AreaPresets;
 
     private readonly IEtabsAdapter _etabs;
+    private readonly bool _autoAttach;
     internal EtabsStatus GetSessionStatusForSafety() => _etabs.GetStatus();
     private readonly CsiPluginBuilderTools _pluginBuilder;
 
-    public EtabsToolHandlers(IEtabsAdapter etabs)
+    public EtabsToolHandlers(IEtabsAdapter etabs, bool autoAttach = true)
     {
         _etabs = etabs;
+        _autoAttach = autoAttach;
         _pluginBuilder = new CsiPluginBuilderTools(etabs, CsiProductSpec.Etabs);
     }
 
@@ -33,6 +35,7 @@ public sealed partial class EtabsToolHandlers
     private void EnsureConnected(bool allowLaunch = false, string? preferredVersion = null, string? programPath = null)
     {
         if (_etabs.IsConnected) return;
+        if (!_autoAttach) throw new InvalidOperationException("Automatic attachment disabled; explicitly connect first.");
         bool ok = allowLaunch
             ? _etabs.ConnectOrLaunch(attachToExisting: true, preferredVersion, programPath, out string msg)
             : _etabs.AttachToRunning(out msg);
@@ -84,7 +87,7 @@ public sealed partial class EtabsToolHandlers
 
     public string GetStatus()
     {
-        if (!_etabs.IsConnected) _etabs.AttachToRunning(out _);
+        if (_autoAttach && !_etabs.IsConnected) _etabs.AttachToRunning(out _);
         var st = _etabs.GetStatus();
         return Ok(new
         {

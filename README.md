@@ -9,7 +9,7 @@ Native **C#** platform combining out-of-process **.NET 10** MCP executables and 
 
 See [AUDIT_REPORT.md](docs/engineering/AUDIT_REPORT.md) and [INSTALL_AND_DEV_GUIDE.md](docs/engineering/INSTALL_AND_DEV_GUIDE.md) for the complete Stage 1 defect audit, verified `ETABSv1.dll` signatures, ETABS 22.7/24 installation steps, and Codex MCP configuration.
 
-## Master Solution (`OptiStruct.ETABS.sln` — 11 Projects)
+## Master Solution (`OptiStruct.ETABS.sln` — 12 Projects)
 
 ```powershell
 dotnet build OptiStruct.ETABS.sln -c Release --nologo
@@ -18,7 +18,7 @@ dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
 
 See [client setup, GUI boundaries, and compact result paging](docs/engineering/MCP_CLIENT_AND_COMPACT_RESULTS.md).
 
-> **Native GUI reload correction:** [technical evidence and limits](docs/engineering/NATIVE_WPF_RELOAD.md). The generated native default is styled framework-only NativeWpf; WPF-UI 4.3.0 remains standalone-only because the metadata collision was reproduced on repeat load. The integrated OptiStruct.CsiPlugin dashboard also uses window-scoped framework WPF and has an offline repeated-load regression; actual ETABS Tools-menu repeat loading remains an open gate. Compile checks and mock windows are not a CSI native pass.
+> **Native GUI reload correction:** [technical evidence and limits](docs/engineering/NATIVE_WPF_RELOAD.md). The generated native default is styled framework-only NativeWpf; WPF-UI 4.3.0 remains standalone-only because the metadata collision was reproduced on repeat load. The integrated OptiStruct.CsiPlugin dashboard also uses window-scoped framework WPF and typed ETABS API dispatch. Repeated actual ETABS 24 native launches/refresh and SAFE 22 generated native sample launches were verified on disposable models; see release notes for the exact bounded scope.
 
 ## Legacy Single-File MCP Suite (`src-dotnet/EtabsMcp.sln`)
 
@@ -28,27 +28,23 @@ See [client setup, GUI boundaries, and compact result paging](docs/engineering/M
 | `src-dotnet/SafeMcp.Server` | `safe-mcp.exe` | **61 registered CSI SAFE slab & foundation tools** (`SAFEv1.Helper`, `CSI.SAFE.API.ETABSObject`) + dedicated `"csi-safe"` installer |
 | `src-dotnet/EtabsMcp.Tests` | xUnit suite | xUnit tests covering ETABS v22–v24, SAFE v20–v24, verified `ETABSv1.dll`/`SAFEv1.dll` enums, IS 1893 drift, soil bearing/punching/deflection/pile checks, session-safe detach, installer merges, and NativeWpf and standalone WPF-UI scaffold compilation and contract inspection against installed CSI API DLLs |
 
-## Quick Start (Single-File Windows Installers)
-**Safety candidate (source only):** The development branch defaults to read-only; see the [MCP model and plugin safety guide](docs/engineering/MCP_MODEL_SAFETY.md) for explicit opt-ins and verification limits.
+## Quick Start - one Windows x64 installer for ETABS and SAFE
 
-**Downloads (latest published release):** [Release notes and packages](https://github.com/mdvaleed7/ETABS-mcp/releases/latest) · [ETABS MCP Windows x64](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/etabs-mcp.exe) · [CSI SAFE MCP Windows x64](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/safe-mcp.exe).
+**[Download OptiStruct-MCP-Setup.exe](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/OptiStruct-MCP-Setup.exe)** | [Latest release notes, SHA-256 and optional native dashboard](https://github.com/mdvaleed7/ETABS-mcp/releases/latest).
 
-Use the separate binaries for installation. These packages contain 77 ETABS and 61 SAFE tools; the 108-tool `optistruct-etabs-mcp` project is a separate host. For manual configuration use the absolute executable path and `args: ["--stdio"]` under `mcpServers` (JSON) or `[mcp_servers.<name>]` (Codex TOML). Current Antigravity IDE uses `~/.gemini/config/mcp_config.json`. Existing client configurations are backed up before edits. `--uninstall` removes selected registrations, not the installed executable. See [release gate procedure](docs/engineering/MCP_RELEASE_GATE.md) for verification boundaries.
-
-Double-click either `.exe` (or run `--install --all`) to install into `%LOCALAPPDATA%` and safely register `"etabs"` and `"csi-safe"` side-by-side (creating timestamped `.bak` backups) in **Claude Desktop**, **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Google Antigravity**, and **Cursor**:
+Double-click the single setup, select ETABS, SAFE, or both, and explicitly choose the AI clients you use: Claude Desktop, Claude Code, OpenAI Codex CLI, Google Gemini CLI, Google Antigravity, Cursor. Blank cancels; setup never launches CSI or runs analysis. Existing installations use the same per-product paths and independent client registrations. Close selected AI clients before configuring them. Backups are kept; a failed product is rolled back where safe. Restart clients after successful setup.
 
 ```powershell
-# Build and run all xUnit tests (0 warnings with TreatWarningsAsErrors=true)
-dotnet test src-dotnet/EtabsMcp.sln -c Release
-
-# Publish standalone self-contained single-file win-x64 executables (separate folders)
-dotnet publish src-dotnet/EtabsMcp.Server/EtabsMcp.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/etabs
-dotnet publish src-dotnet/SafeMcp.Server/SafeMcp.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o dist/safe
-
-# Register both MCP servers across all AI clients
-.\dist\etabs\etabs-mcp.exe --install --all
-.\dist\safe\safe-mcp.exe --install --all
+.\OptiStruct-MCP-Setup.exe --install --apps etabs,safe --clients claude,codex
+.\OptiStruct-MCP-Setup.exe --verify-payloads
+.\OptiStruct-MCP-Setup.exe --uninstall --apps safe --clients codex
 ```
+
+Uninstall removes only the selected registrations, leaving runtime files and other products/clients intact. The setup embeds both self-contained .NET 10 Windows x64 payloads and verifies their SHA-256 before installing. It is unsigned; Windows may show a warning. Verify release SHA-256 and source before deciding to run it. Licensed CSI software is separate. The optional integrated ETABS dashboard requires the vendor-compatible .NET 8 desktop runtime and is not included in the SAFE native scaffold; it is preliminary engineering review, not qualified final design.
+
+Advanced manual runtimes (not separate setup downloads): [etabs-mcp.exe](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/etabs-mcp.exe) (77 tools), [safe-mcp.exe](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/safe-mcp.exe) (61 tools). The 108-tool OptiStruct project is a distinct source project, not installed by this setup. For compatible local stdio clients use absolute runtime paths and `--stdio`. `--no-auto-attach` disables implicit attachment until explicit connect. See [client setup details](docs/engineering/MCP_CLIENT_AND_COMPACT_RESULTS.md) and [model and plugin safety guide](docs/engineering/MCP_MODEL_SAFETY.md). The default is read-only; writes and plugin builds require explicit scope and review.
+
+**Build:** .NET 10 SDK for the servers/setup; .NET 8 SDK for native plugins. Follow [release procedure](docs/engineering/MCP_RELEASE_GATE.md) for reproducible single setup publishing.
 
 ## CSI ETABS Tool Categories (`etabs-mcp.exe` — 77 Tools)
 - **Model & Session Control (7):** `etabs_connect` (v22/v23/v24 attach-first + opt-in version launch, detach-only—never calls `ApplicationExit`), `etabs_get_status`, `etabs_new_model`, `etabs_open_model`, `etabs_save_model`, `etabs_close_model`, `etabs_set_units`

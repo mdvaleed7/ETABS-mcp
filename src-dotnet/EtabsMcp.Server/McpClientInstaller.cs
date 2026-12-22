@@ -202,6 +202,8 @@ public static class McpClientInstaller
 
         if (root["mcpServers"] is not JsonObject servers)
         {
+            if (root.ContainsKey("mcpServers") && root["mcpServers"] is not null)
+                throw new InvalidOperationException("Existing mcpServers is not a JSON object; refusing to overwrite it.");
             servers = new JsonObject();
             root["mcpServers"] = servers;
         }
@@ -223,7 +225,11 @@ public static class McpClientInstaller
             CommentHandling = JsonCommentHandling.Skip,
             AllowTrailingCommas = true
         });
-        if (parsed is JsonObject root && root["mcpServers"] is JsonObject servers)
+        if (parsed is not JsonObject root)
+            throw new InvalidOperationException("Existing JSON config root is not a JSON object.");
+        if (root["mcpServers"] is not null && root["mcpServers"] is not JsonObject)
+            throw new InvalidOperationException("Existing mcpServers is not a JSON object; refusing to overwrite it.");
+        if (root["mcpServers"] is JsonObject servers)
         {
             servers.Remove(serverKey);
             return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine;
