@@ -28,8 +28,8 @@ Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_
   - `cPropRebar`: read-only in ETABS OAPI; never fabricate a write method.
 
 ## 3. Native CSI Plugin GUI Standard
-- **WPF UI (`lepoco/wpfui`, NuGet `WPF-UI 4.3.0`, MIT)** is the sole GUI framework for scaffolded CSI plugins (`WinForms` and unstyled raw `WPF` are removed).
-- Plugins MUST target `net8.0-windows` (`x64`), set `<EnableDynamicLoading>true</EnableDynamicLoading>`, `<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>`, `<Private>false</Private>` on `ETABSv1`/`SAFEv1`, inject `ThemesDictionary` + `ControlsDictionary` at Window scope before `InitializeComponent()`, and call `ISapPlugin.Finish(0)` on close.
+- **Styled framework-only NativeWpf** is the default native candidate; no global custom metadata or Wpf.Ui dependency. WPF-UI 4.3.0 is explicit standalone-only due to the reproduced isolated-load collision. See `docs/engineering/NATIVE_WPF_RELOAD.md`. WinForms and unstyled raw WPF remain unsupported.
+- Plugins MUST target `net8.0-windows` (`x64`), set `<EnableDynamicLoading>true</EnableDynamicLoading>`, `<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>`, `<Private>false</Private>` on `ETABSv1`/`SAFEv1`, use scoped native WPF resources, and call `ISapPlugin.Finish` once (0 on successful close, 1 on failed startup).
 
 ## 4. Security & Session-Safety Invariants
 - **Never Close User-Owned CSI Sessions:** `Detach()` and `Dispose()` MUST only call `Marshal.ReleaseComObject`, NEVER `ApplicationExit`.

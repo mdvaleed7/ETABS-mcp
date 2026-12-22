@@ -153,7 +153,7 @@ public sealed class SafeMcpStdioServer
             // Native CSI SAFE Plugin Authoring & Merged WPF-UI (lepoco/wpfui) GUI Tools (7)
             "safe_inspect_oapi_dll" => _h.InspectOapiDll(Str(a, "type_filter", "cPlugin"), Str(a, "method_filter"), OptStr(a, "version"), OptStr(a, "dll_path"), Int(a, "max_types", 20), Int(a, "max_methods_per_type", 40)),
             "safe_inspect_table_schema" => _h.InspectTableSchema(Str(a, "table_key"), Bool(a, "include_sample_rows", true), Int(a, "sample_row_count", 5)),
-            "safe_scaffold_native_plugin" => _h.ScaffoldNativePlugin(Str(a, "plugin_name"), Str(a, "output_dir"), Str(a, "description"), Str(a, "ui_framework", "WpfUi"), Bool(a, "include_standalone_launcher", true), OptStr(a, "target_version"), Bool(a, "overwrite", false)),
+            "safe_scaffold_native_plugin" => _h.ScaffoldNativePlugin(Str(a, "plugin_name"), Str(a, "output_dir"), Str(a, "description"), Str(a, "ui_framework", "NativeWpf"), Bool(a, "include_standalone_launcher", true), OptStr(a, "target_version"), Bool(a, "overwrite", false)),
             "safe_build_and_verify_plugin" => _h.BuildAndVerifyPlugin(Str(a, "project_path"), Str(a, "configuration", "Release"), OptStr(a, "api_dll_path")),
             "safe_get_plugin_dev_guide" => _h.GetPluginDevGuide(),
             "safe_wpfui_list_controls" => _h.WpfUiListControls(Str(a, "category"), Str(a, "search")),
@@ -254,11 +254,11 @@ public sealed class SafeMcpStdioServer
             // Native CSI SAFE Plugin Authoring & Merged WPF-UI (lepoco/wpfui) GUI Tools (7)
             T("safe_inspect_oapi_dll", "Reflect on local SAFEv1.dll metadata to get exact C# signatures, parameter names, ref/out modifiers, and enum values for native CSI SAFE plugin development.", new { type_filter = S, method_filter = S, version = S, dll_path = S, max_types = I, max_methods_per_type = I }),
             T("safe_inspect_table_schema", "Inspect exact DatabaseTables field keys, units, importability, and sample rows from the open SAFE model to write bug-free plugin table parsers.", new { table_key = S, include_sample_rows = B, sample_row_count = I }, new[] { "table_key" }),
-            T("safe_scaffold_native_plugin", "Scaffold a complete native .NET 8 CSI SAFE cPluginContract plugin using WPF-UI (lepoco/wpfui 4.3.0 Fluent Design — sole GUI framework) or Headless mode + optional standalone launcher.", new { plugin_name = S, output_dir = S, description = S, ui_framework = S, include_standalone_launcher = B, target_version = S, overwrite = B }, new[] { "plugin_name", "output_dir" }),
+            T("safe_scaffold_native_plugin", "Scaffold a complete native .NET 8 CSI SAFE cPluginContract plugin using styled NativeWpf (default native candidate), WpfUi (standalone only), or Headless mode + optional standalone launcher.", new { plugin_name = S, output_dir = S, description = S, ui_framework = S, include_standalone_launcher = B, target_version = S, overwrite = B }, new[] { "plugin_name", "output_dir" }),
             T("safe_build_and_verify_plugin", "Compile a native CSI SAFE plugin .csproj via dotnet build and verify x64 target, SAFEv1.cPluginContract, Wpf.Ui.dll deployment, .deps.json, and Private=false hygiene.", new { project_path = S, configuration = S, api_dll_path = S }, new[] { "project_path" }),
             T("safe_get_plugin_dev_guide", "Return verified CSI SAFE .NET 8 + WPF-UI (lepoco/wpfui) native plugin architecture rules, no-App.xaml theme injection, cPluginContract signatures, and OAPI pitfalls."),
             T("safe_wpfui_list_controls", "Search the merged WPF-UI (lepoco/wpfui 4.3.0) Fluent Design control catalog for building SAFE slab/foundation plugin GUIs (FluentWindow, NavigationView, NumberBox, DataGrid, InfoBar, Card, etc.).", new { category = S, search = S }),
-            T("safe_wpfui_get_snippet", "Return verified WPF-UI (lepoco/wpfui 4.3.0) XAML + C# GUI snippets safe for CSI SAFE plugin hosts (patterns: fluent_window_host, engineering_input_card, results_datagrid_panel, navigation_sidebar, theme_switcher).", new { pattern = S }, new[] { "pattern" })
+            T("safe_wpfui_get_snippet", "Return verified WPF-UI (lepoco/wpfui 4.3.0) XAML + C# GUI snippets for standalone SAFE GUI development; native host uses NativeWpf (patterns: fluent_window_host, engineering_input_card, results_datagrid_panel, navigation_sidebar, theme_switcher).", new { pattern = S }, new[] { "pattern" })
         };
     }
 

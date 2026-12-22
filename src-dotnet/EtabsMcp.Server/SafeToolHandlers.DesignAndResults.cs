@@ -766,7 +766,7 @@ public sealed partial class SafeToolHandlers
     public string InspectTableSchema(string tableKey, bool includeSampleRows = true, int sampleRowCount = 5) =>
         _pluginBuilder.InspectTableSchema(tableKey, includeSampleRows, sampleRowCount);
 
-    public string ScaffoldNativePlugin(string pluginName, string outputDir, string description = "", string uiFramework = "WpfUi", bool includeStandaloneLauncher = true, string? targetVersion = null, bool overwrite = false) =>
+    public string ScaffoldNativePlugin(string pluginName, string outputDir, string description = "", string uiFramework = "NativeWpf", bool includeStandaloneLauncher = true, string? targetVersion = null, bool overwrite = false) =>
         _pluginBuilder.ScaffoldNativePlugin(pluginName, outputDir, description, uiFramework, includeStandaloneLauncher, targetVersion, overwrite);
 
     public string BuildAndVerifyPlugin(string projectPath, string configuration = "Release", string? apiDllPath = null) =>

@@ -10,16 +10,15 @@ namespace EtabsMcp.Server;
 
 /// <summary>
 /// Native CSI Plugin Authoring & SDK Introspection toolset shared by both ETABS-MCP and SAFE-MCP.
-/// Exclusively uses WPF UI (https://github.com/lepoco/wpfui, NuGet WPF-UI 4.3.0) for plugin GUIs
-/// (WinForms and unstyled raw WPF GUI templates have been removed).
+/// Uses styled framework-only NativeWpf for native CSI; WPF-UI 4.3.0 is standalone-only due to the reproduced reload collision.
 /// Enables AI assistants (Claude, Codex, Gemini, Antigravity, Cursor) to:
 ///   1. Reflect on local ETABSv1.dll / SAFEv1.dll metadata for exact zero-hallucination C# signatures.
 ///   2. Inspect live DatabaseTables field keys, descriptions, and units from an open .edb/.fdb model.
-///   3. Browse WPF-UI 4.3.0 Fluent controls and CSI-safe no-App.xaml XAML/C# snippets.
-///   4. Scaffold a complete, compiling native .NET 8 CSI cPluginContract WPF-UI project (+ optional launcher).
+///   3. Browse WPF-UI 4.3.0 controls and snippets for standalone GUI authoring.
+///   4. Scaffold .NET 8 CSI NativeWpf or Headless candidate (+ optional standalone launcher).
 ///   5. Compile via `dotnet build` and verify CSI cPluginContract, x64, .deps.json, Wpf.Ui.dll, and Private=false hygiene.
 /// </summary>
-public sealed class CsiPluginBuilderTools
+public sealed partial class CsiPluginBuilderTools
 {
     private static readonly Regex SafeClassName = new("^[A-Za-z][A-Za-z0-9_]*$", RegexOptions.Compiled);
 
@@ -267,14 +266,13 @@ public sealed class CsiPluginBuilderTools
     // =========================================================================
 
     /// <summary>
-    /// Scaffolds a native CSI ETABS/SAFE .NET 8 plugin using WPF UI (lepoco/wpfui 4.3.0) exclusively for GUI
-    /// (WinForms and unstyled raw WPF have been removed), or Headless mode for non-GUI automation.
+    /// Scaffolds styled NativeWpf or Headless native candidates; WpfUi is explicit standalone-only mode.
     /// </summary>
     public string ScaffoldNativePlugin(
         string pluginName,
         string outputDir,
         string description = "",
-        string uiFramework = "WpfUi",
+        string uiFramework = "NativeWpf",
         bool includeStandaloneLauncher = true,
         string? targetVersion = null,
         bool overwrite = false)
@@ -287,23 +285,33 @@ public sealed class CsiPluginBuilderTools
                 return Err("output_dir is required (absolute path where the C# plugin project will be created).");
 
             string cleanName = pluginName.Trim();
-            string normalizedUi = string.IsNullOrWhiteSpace(uiFramework) ? "wpfui" : uiFramework.Trim().ToLowerInvariant();
+            string normalizedUi = string.IsNullOrWhiteSpace(uiFramework) ? "nativewpf" : uiFramework.Trim().ToLowerInvariant();
             string ui = normalizedUi switch
             {
+                "nativewpf" or "native-wpf" => "NativeWpf",
                 "wpfui" or "wpf-ui" or "fluent" or "lepoco" => "WpfUi",
                 "headless" or "none" => "Headless",
                 _ => throw new ArgumentException(
-                    $"GUI framework '{uiFramework}' is not supported. Legacy WinForms and plain raw WPF have been removed — use 'WpfUi' (lepoco/wpfui {WpfUiCatalogTools.NuGetVersion} Fluent Design) or 'Headless'.")
+                    $"GUI framework '{uiFramework}' is not supported. Use 'NativeWpf' (styled framework-only WPF), 'WpfUi' (standalone only; native reload risk), or 'Headless'. WinForms and unstyled raw WPF remain unsupported.")
             };
 
             string rootDir = Path.GetFullPath(outputDir);
             string csprojPath = Path.Combine(rootDir, $"{cleanName}.csproj");
             if (File.Exists(csprojPath) && !overwrite)
                 return Err($"Project file already exists at '{csprojPath}'.", "Pass overwrite=true or choose a new output_dir.");
+            if (File.Exists(csprojPath) && overwrite)
+            {
+                // Never silently mix old XAML/code/dependencies into a new framework.
+                bool oldNative = File.Exists(Path.Combine(rootDir, "MainWindow.cs"));
+                bool oldWpfUi = File.Exists(Path.Combine(rootDir, "MainWindow.xaml"));
+                string oldUi = oldNative && !oldWpfUi ? "NativeWpf" : oldWpfUi && !oldNative ? "WpfUi" : !oldNative && !oldWpfUi ? "Headless" : "Unknown";
+                if (oldUi != ui)
+                    return Err("Changing an existing scaffold UI framework is not safe in place.", "Choose a new output_dir; preserve original files.");
+            }
 
             Directory.CreateDirectory(rootDir);
             string desc = string.IsNullOrWhiteSpace(description)
-                ? $"Native CSI {_product.ProductName} (.NET 8 + WPF-UI Fluent) structural engineering automation plugin."
+                ? $"Native CSI {_product.ProductName} (.NET 8, {ui}) structural engineering automation plugin."
                 : description.Trim();
 
             string? detectedDll = ResolveLocalApiDllPath(targetVersion);
@@ -322,7 +330,7 @@ public sealed class CsiPluginBuilderTools
             Write($"{cleanName}.csproj", BuildPluginCsproj(cleanName, desc, ui, detectedDll));
 
             // 2) cPlugin.cs — verified CSI cPluginContract entry point
-            Write("cPlugin.cs", BuildCPluginCs(cleanName, desc, ui));
+            Write("cPlugin.cs", ui == "NativeWpf" ? BuildNativeWpfEntry(cleanName, desc) : BuildCPluginCs(cleanName, desc, ui));
 
             // 3) PluginEngine.cs — UI-independent engineering & OAPI logic
             Write("PluginEngine.cs", BuildPluginEngineCs(cleanName));
@@ -335,9 +343,12 @@ public sealed class CsiPluginBuilderTools
                 Write("MainWindow.xaml.cs", BuildWpfUiMainWindowCs(cleanName));
             }
 
-            // 5) Optional standalone WPF-UI launcher for rapid debugging against a live running ETABS/SAFE window
+            if (ui == "NativeWpf")
+                Write("MainWindow.cs", BuildNativeWpfWindow(cleanName));
+
+            // 5) Optional standalone WPF launcher for rapid debugging against a live running ETABS/SAFE window
             string? launcherCsproj = null;
-            if (includeStandaloneLauncher && ui == "WpfUi")
+            if (includeStandaloneLauncher && ui != "Headless")
             {
                 launcherCsproj = Path.Combine(rootDir, "Launcher", $"{cleanName}.Launcher.csproj");
                 Write(Path.Combine("Launcher", $"{cleanName}.Launcher.csproj"), BuildLauncherCsproj(cleanName, detectedDll));
@@ -352,7 +363,9 @@ public sealed class CsiPluginBuilderTools
                 product = $"CSI {_product.ProductName}",
                 plugin_name = cleanName,
                 ui_framework = ui,
-                gui_library = ui == "WpfUi" ? $"{WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion} ({WpfUiCatalogTools.SourceRepo})" : "None (Headless)",
+                gui_library = ui == "WpfUi" ? $"{WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion} ({WpfUiCatalogTools.SourceRepo})" : ui == "NativeWpf" ? "Microsoft WPF framework controls (window-scoped styled native candidate; no Wpf.Ui dependency)" : "None (Headless)",
+                native_host_reload_verified = false,
+                native_host_warning = ui == "WpfUi" ? "WPF-UI 4.3.0 metadata collision reproduced on second AssemblyLoadContext; native entry refuses to launch. Use NativeWpf or standalone launcher." : "Native host Tools-menu repeat launch must be tested before publication.",
                 output_dir = rootDir,
                 plugin_csproj = csprojPath,
                 launcher_csproj = launcherCsproj,
@@ -360,12 +373,12 @@ public sealed class CsiPluginBuilderTools
                 created_files = createdFiles,
                 next_steps = new[]
                 {
-                    $"Use wpfui_list_controls and wpfui_get_snippet to design additional Fluent UI views in {Path.Combine(rootDir, "MainWindow.xaml")}.",
+                    ui == "WpfUi" ? "Use WPF-UI catalog/snippets for standalone views only." : ui == "Headless" ? "Headless: no GUI generated." : "Use MainWindow.cs for styled window-scoped framework controls; do not register global WPF metadata.",
                     $"Implement engineering logic in {Path.Combine(rootDir, "PluginEngine.cs")} using inspect_oapi_dll and inspect_table_schema for verified CSI signatures.",
-                    $"Run build_and_verify_plugin(project_path=\"{csprojPath}\") to compile and verify CSI cPluginContract + Wpf.Ui.dll deployment.",
-                    $"Register the compiled DLL in CSI {_product.ProductName} -> Tools -> Add/Show Plugins."
+                    $"Run build_and_verify_plugin(project_path=\"{csprojPath}\") to compile and verify CSI cPluginContract and dependency deployment.",
+                    ui == "WpfUi" ? "Do not register this WPF-UI variant in CSI; run the standalone launcher instead." : $"Test the compiled DLL in CSI {_product.ProductName} -> Tools -> Add/Show Plugins on a disposable model; repeat launch and close."
                 }
-            }, $"Scaffolded native CSI {_product.ProductName} .NET 8 WPF-UI plugin '{cleanName}' at {rootDir}.");
+            }, $"Scaffolded native CSI {_product.ProductName} .NET 8 {ui} plugin '{cleanName}' at {rootDir}.");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
@@ -456,17 +469,19 @@ public sealed class CsiPluginBuilderTools
                 build_succeeded = true,
                 plugin_dll_path = builtDll,
                 contract_verification = verification,
-                ready_for_csi_tools_menu = allPass,
-                registration_steps = new[]
+                ready_for_csi_tools_menu = allPass && !expectsWpfUi,
+                native_host_runtime_verified = false,
+                native_host_warning = expectsWpfUi ? "WPF-UI 4.3.0 cross-context metadata collision reproduced. Standalone only; not native-menu ready." : "Compile/contract checks only; native host repeat-launch verification required.",
+                registration_steps = expectsWpfUi ? new[] { "Do not register this WPF-UI build in CSI; use standalone launcher." } : new[]
                 {
                     $"Open CSI {_product.ProductName} (v22/v23/v24).",
                     "Go to Tools -> Add/Show Plugins...",
                     $"Click Browse and select: {builtDll}",
-                    "Verify the Info button displays your plugin summary, click Add, and launch from the Tools menu."
+                    "Verify Info, click Add, and test repeated launch/close in a disposable model. Compile checks are not native runtime proof."
                 },
                 build_output = TrimOutput(stdout, 1200)
             }, allPass
-                ? $"Build & CSI {_product.ProductName} cPluginContract + WPF-UI verification PASSED: {builtDll}"
+                ? $"Build & CSI {_product.ProductName} cPluginContract verification PASSED (runtime not tested): {builtDll}"
                 : $"Build succeeded, but CSI plugin contract checks reported warnings/issues on {builtDll}.");
         }
         catch (Exception ex) { return Err(ex.Message); }
@@ -485,14 +500,16 @@ public sealed class CsiPluginBuilderTools
             api_dll = ApiDllName,
             api_namespace = ApiNamespace,
             verified_dll_target_framework = ".NETStandard,Version=v2.0",
-            sole_supported_gui_framework = new
+            gui_frameworks = new
             {
-                name = "WPF UI (lepoco/wpfui — Windows 11 Fluent Design)",
+                name = "NativeWpf (styled framework-only WPF) recommended for native; WPF UI for standalone only",
+                reload_risk = "WPF-UI 4.3.0 metadata collision on second isolated load reproduced; native variant deliberately blocked. NativeWpf needs actual host repeat-launch verification.",
+                issue = "https://github.com/lepoco/wpfui/issues/1727",
                 repo = WpfUiCatalogTools.SourceRepo,
                 nuget = $"{WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion}",
                 xaml_namespace = WpfUiCatalogTools.XamlNamespace,
                 removed_gui_frameworks = new[] { "WinForms (removed)", "Unstyled raw WPF (removed)" },
-                no_app_xaml_rule = "Inside CSI host processes, Application.Current may be null. ALWAYS inject ThemesDictionary + ControlsDictionary into FluentWindow.Resources via ThemeHelper.ApplyTo(this) BEFORE InitializeComponent()."
+                no_app_xaml_rule = "Inside CSI host processes, Application.Current may be null. NativeWpf uses only window-scoped resources and framework controls, without global custom WPF metadata or compiled pack URI lookup. Standalone WpfUi uses its scoped dictionaries."
             },
             recommended_plugin_target = "net8.0-windows (x64) with <UseWPF>true</UseWPF>, <EnableDynamicLoading>true</EnableDynamicLoading>, and <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>",
             mandatory_plugin_contract = new
@@ -503,12 +520,12 @@ public sealed class CsiPluginBuilderTools
                     "public int Info(ref string Text) // returns 0",
                     $"public void Main(ref {ApiNamespace}.cSapModel SapModel, ref {ApiNamespace}.cPluginCallback ISapPlugin)"
                 },
-                lifecycle_rule = "ALWAYS call ISapPlugin.Finish(0) when MainWindow closes (or headless run ends); otherwise CSI leaves the plugin lock active."
+                lifecycle_rule = "Native plugin must call ISapPlugin.Finish once per invocation: 0 on successful close, 1 on startup failure. Never close the CSI application."
             },
             critical_csproj_rules = new[]
             {
                 "<Platforms>x64</Platforms> and <PlatformTarget>x64</PlatformTarget> (CSI ETABS & SAFE are 64-bit only).",
-                "<EnableDynamicLoading>true</EnableDynamicLoading> + <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies> so Wpf.Ui.dll and .deps.json are deployed beside your plugin DLL.",
+                "<EnableDynamicLoading>true</EnableDynamicLoading> + <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies> so required dependencies and .deps.json are deployed beside your plugin DLL.",
                 $"<Reference Include=\"{ApiNamespace}\"><Private>false</Private></Reference> — NEVER copy/redistribute proprietary {ApiDllName}."
             },
             verified_oapi_pitfalls = isSafe
@@ -530,10 +547,10 @@ public sealed class CsiPluginBuilderTools
             {
                 "1) Call inspect_oapi_dll to verify exact C# signatures on the local installed CSI DLL.",
                 "2) Call inspect_table_schema on the user's open model to verify exact DatabaseTables field keys and units.",
-                "3) Call wpfui_list_controls and wpfui_get_snippet to plan your Fluent Design XAML layout (FluentWindow, Card, NumberBox, DataGrid, InfoBar).",
-                "4) Call scaffold_native_plugin (defaults to WpfUi) to create a complete .NET 8 WPF-UI 4.3.0 CSI plugin + standalone launcher.",
-                "5) Implement pure engineering calculations in PluginEngine.cs and Fluent XAML views in MainWindow.xaml.",
-                "6) Call build_and_verify_plugin to compile and verify x64, cPluginContract, .deps.json, Wpf.Ui.dll deployment, and Private=false hygiene."
+                "3) For native use styled framework-only WPF. WPF-UI catalog and snippets apply to standalone only.",
+                "4) Call scaffold_native_plugin (defaults to NativeWpf) for a .NET 8 native candidate with optional standalone launcher.",
+                "5) Implement pure engineering calculations in PluginEngine.cs and use MainWindow.cs for native window controls.",
+                "6) Compile and check contract, then verify repeated launch/close in the actual CSI host with a disposable model. Build checks alone are not runtime verification."
             }
         }, $"CSI {_product.ProductName} native .NET 8 + WPF-UI ({WpfUiCatalogTools.NuGetVersion}) plugin development guide.");
     }
@@ -654,15 +671,15 @@ public sealed class CsiPluginBuilderTools
 
     private string BuildPluginCsproj(string name, string desc, string ui, string? detectedDll)
     {
-        bool isGui = ui == "WpfUi";
+        bool isGui = ui != "Headless";
         string wpfProps = isGui
             ? "    <UseWPF>true</UseWPF>\n    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>\n"
             : "";
-        string wpfPkg = isGui
+        string wpfPkg = ui == "WpfUi"
             ? $"""
 
   <ItemGroup>
-    <!-- WPF UI (https://github.com/lepoco/wpfui, MIT) — sole Fluent GUI framework for CSI plugins -->
+    <!-- WPF UI (https://github.com/lepoco/wpfui, MIT) — standalone GUI only; native host repeat-load unsupported -->
     <PackageReference Include="{WpfUiCatalogTools.NuGetPackageId}" Version="{WpfUiCatalogTools.NuGetVersion}" />
   </ItemGroup>
 """
@@ -762,7 +779,7 @@ using {{ApiNamespace}};
 namespace {{name}};
 
 /// <summary>
-/// Native CSI {{_product.ProductName}} WPF-UI (lepoco/wpfui) plugin entry point (Tools -> Add/Show Plugins).
+/// WPF-UI 4.3.0 compatibility entry; native host use intentionally disabled.
 /// Verified against {{ApiDllName}} cPluginContract.
 /// </summary>
 public class cPlugin : cPluginContract
@@ -777,14 +794,9 @@ public class cPlugin : cPluginContract
     {
         try
         {
-            var window = new MainWindow(SapModel, ISapPlugin);
-            window.Show();
+            MessageBox.Show("WPF-UI 4.3.0 native repeat-load is blocked: framework TextBlock metadata is registered globally. Use NativeWpf for CSI Tools-menu testing or the standalone launcher.", "{{EscapeCSharp(name)}}", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
-        catch (Exception ex)
-        {
-            MessageBox.Show("Plugin startup error:\n" + ex.Message, "{{EscapeCSharp(name)}}", MessageBoxButton.OK, MessageBoxImage.Error);
-            try { ISapPlugin?.Finish(1); } catch { }
-        }
+        finally { try { ISapPlugin?.Finish(1); } catch { } }
     }
 }
 """;
@@ -1272,7 +1284,7 @@ internal static class Program
 """;
 
     private string BuildPluginReadme(string name, string desc, string ui, string? detectedDll) => $"""
-# {name} — Native CSI {_product.ProductName} (.NET 8 + WPF-UI) Plugin
+# {name} — Native CSI {_product.ProductName} (.NET 8, {ui}) Plugin
 
 {desc}
 
@@ -1283,10 +1295,14 @@ dotnet build {name}.csproj -c Release
 ```
 
 - Target framework: `net8.0-windows` (`x64`, `EnableDynamicLoading=true`, `CopyLocalLockFileAssemblies=true`)
-- GUI framework: `{(ui == "WpfUi" ? $"WPF UI ({WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion} — {WpfUiCatalogTools.SourceRepo})" : "Headless")}`
+- GUI framework: `{(ui == "WpfUi" ? $"WPF UI ({WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion} — {WpfUiCatalogTools.SourceRepo})" : ui == "NativeWpf" ? "Styled framework-only WPF native candidate" : "Headless")}`
 - Local API DLL detected at scaffold time: `{detectedDll ?? $"(set -p:CsiApiDllPath=...\\{ApiDllName})"}`
 
-## Register Inside CSI {_product.ProductName} (Native Menu Plugin)
+## Native menu compatibility
+
+{(ui == "WpfUi" ? "WARNING: WPF-UI 4.3.0 second isolated load reproduces the TextBlockMetadata collision (upstream issue #1727). Native entry deliberately reports failure; run standalone instead or regenerate with NativeWpf." : "Native candidate: compilation is not host verification. Test at least two consecutive launch/close cycles in a disposable CSI model.")}
+
+## Register Inside CSI {_product.ProductName} (Native Menu Plugin; NativeWpf or Headless only)
 
 1. Open **CSI {_product.ProductName}**.
 2. Go to **Tools → Add/Show Plugins...**
@@ -1296,7 +1312,7 @@ dotnet build {name}.csproj -c Release
 
 ## Rapid GUI Iteration (Without Restarting {_product.ProductName})
 
-Keep your model open in CSI {_product.ProductName} and launch the standalone WPF-UI runner:
+Keep only a disposable model open in CSI {_product.ProductName} and launch the standalone WPF runner, if generated:
 
 ```powershell
 dotnet run --project Launcher\{name}.Launcher.csproj

@@ -4,9 +4,9 @@ namespace EtabsMcp.Server;
 
 /// <summary>
 /// Merged WPF UI (https://github.com/lepoco/wpfui, MIT License, NuGet WPF-UI 4.3.0)
-/// GUI authoring toolset for native CSI ETABS and CSI SAFE .NET 8 plugins.
+/// GUI authoring toolset for standalone CSI ETABS and CSI SAFE .NET 8 tools.
 /// Provides verified Fluent Design control metadata, XAML/C# engineering templates, and
-/// no-App.xaml Window-level resource injection patterns safe for CSI plugin hosts.
+/// window-level resource injection patterns for standalone only; native repeated load is not safe.
 /// </summary>
 public static class WpfUiCatalogTools
 {
@@ -150,7 +150,7 @@ public static class WpfUiCatalogTools
     };
 
     private static string Ok(object? data, string message = "") =>
-        JsonSerializer.Serialize(new { status = "ok", message, data });
+        JsonSerializer.Serialize(new { status = "ok", message, data, native_host_compatible = false, native_host_warning = "WPF-UI 4.3.0 metadata collision reproduced on second isolated load. Catalog/snippets for standalone only; use NativeWpf scaffold for CSI." });
 
     private static string Err(string error, string? suggestion = null) =>
         suggestion is null
@@ -201,7 +201,7 @@ public static class WpfUiCatalogTools
             {
                 pattern = "fluent_window_host",
                 library = $"{NuGetPackageId} {NuGetVersion}",
-                why_needed = $"Inside CSI {productName} native plugins, Application.Current may be null (no App.xaml). Inject ThemesDictionary + ControlsDictionary directly into FluentWindow.Resources BEFORE InitializeComponent().",
+                why_needed = $"Standalone {productName} design can scope ThemesDictionary + ControlsDictionary to the FluentWindow. Resource scoping does not solve native-host metadata collision on reload.",
                 csharp_theme_helper = """
 using System.Windows;
 using Wpf.Ui.Appearance;
@@ -240,8 +240,8 @@ public static class PluginTheme
     </Grid>
 </ui:FluentWindow>
 """,
-                lifecycle_note = $"Always call _pluginCallback?.Finish(0) in MainWindow.Closed so CSI {productName} releases the plugin lock ({apiNs}.cPluginCallback)."
-            }, "Returned verified WPF-UI FluentWindow CSI plugin host pattern."),
+                lifecycle_note = $"Standalone only; do not register this WPF-UI window in CSI {productName}. The NativeWpf scaffold provides the native {apiNs}.cPluginCallback lifecycle."
+            }, "Returned standalone WPF-UI FluentWindow pattern; unsafe in a reloadable CSI host."),
 
             "engineering_input_card" or "inputs" or "form" => Ok(new
             {
@@ -329,7 +329,7 @@ private void ApplyTheme(bool dark)
     ThemeHelper.ApplyTo(this, theme);
 }
 """
-            }, "Returned safe no-App.xaml WPF-UI theme switcher."),
+            }, "Returned standalone scoped WPF-UI theme switcher."),
 
             _ => Err($"Unknown WPF-UI snippet pattern '{patternName}'.",
                 "Available patterns: fluent_window_host, engineering_input_card, results_datagrid_panel, navigation_sidebar, theme_switcher.")

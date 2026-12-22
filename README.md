@@ -18,13 +18,15 @@ dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
 
 See [client setup, GUI boundaries, and compact result paging](docs/engineering/MCP_CLIENT_AND_COMPACT_RESULTS.md).
 
+> **Native GUI reload correction:** [technical evidence and limits](docs/engineering/NATIVE_WPF_RELOAD.md). The generated native default is styled framework-only NativeWpf; WPF-UI 4.3.0 remains standalone-only because the metadata collision was reproduced on repeat load. The integrated OptiStruct.CsiPlugin dashboard is still not qualified for repeated native loading. Compile checks and mock windows are not a CSI native pass.
+
 ## Legacy Single-File MCP Suite (`src-dotnet/EtabsMcp.sln`)
 
 | Project | Output | Purpose |
 |---|---|---|
-| `src-dotnet/EtabsMcp.Server` | `etabs-mcp.exe` | **77 registered ETABS tools** + shared COM adapter (`ETABSv1.Helper`, `CSI.ETABS.API.ETABSObject`), JSON-RPC 2.0 stdio transport, interactive AI client installer (`--install`), and merged `WPF-UI 4.3.0` CSI plugin builder (`--safe --stdio` is supported for direct sessions; install the standalone SAFE executable) |
+| `src-dotnet/EtabsMcp.Server` | `etabs-mcp.exe` | **77 registered ETABS tools** + shared COM adapter (`ETABSv1.Helper`, `CSI.ETABS.API.ETABSObject`), JSON-RPC 2.0 stdio transport, interactive AI client installer (`--install`), and NativeWpf native candidate + WPF-UI standalone GUI builder (`--safe --stdio` is supported for direct sessions; install the standalone SAFE executable) |
 | `src-dotnet/SafeMcp.Server` | `safe-mcp.exe` | **61 registered CSI SAFE slab & foundation tools** (`SAFEv1.Helper`, `CSI.SAFE.API.ETABSObject`) + dedicated `"csi-safe"` installer |
-| `src-dotnet/EtabsMcp.Tests` | xUnit suite | xUnit tests covering ETABS v22–v24, SAFE v20–v24, verified `ETABSv1.dll`/`SAFEv1.dll` enums, IS 1893 drift, soil bearing/punching/deflection/pile checks, session-safe detach, installer merges, and `WPF-UI 4.3.0` scaffold compilation and contract inspection against installed CSI API DLLs |
+| `src-dotnet/EtabsMcp.Tests` | xUnit suite | xUnit tests covering ETABS v22–v24, SAFE v20–v24, verified `ETABSv1.dll`/`SAFEv1.dll` enums, IS 1893 drift, soil bearing/punching/deflection/pile checks, session-safe detach, installer merges, and NativeWpf and standalone WPF-UI scaffold compilation and contract inspection against installed CSI API DLLs |
 
 ## Quick Start (Single-File Windows Installers)
 **Safety candidate (source only):** The development branch defaults to read-only; see the [MCP model and plugin safety guide](docs/engineering/MCP_MODEL_SAFETY.md) for explicit opt-ins and verification limits.
