@@ -14,6 +14,8 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\OptiStruct.Desktop\Infrastructure\MvvmPrimitives.cs" Link="Desktop\MvvmPrimitives.cs" />
+    <Compile Include="..\OptiStruct.Desktop\ViewModels\DashboardViewModel.cs" Link="Desktop\DashboardViewModel.cs" />
     <ProjectReference Include="..\OptiStruct.Core\OptiStruct.Core.csproj" />
     <ProjectReference Include="..\OptiStruct.Application\OptiStruct.Application.csproj" />
     <ProjectReference Include="..\OptiStruct.Engineering\OptiStruct.Engineering.csproj" />

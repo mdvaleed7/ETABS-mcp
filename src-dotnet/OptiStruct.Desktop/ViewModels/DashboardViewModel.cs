@@ -52,7 +52,10 @@ public sealed class DashboardViewModel : ObservableObject
     private string _etabsVersion = "—";
     private string _activeModelName = "(No model connected)";
     private string _activeModelPath = "";
-    private string _presentUnits = "kN_m_C";
+    private string _presentUnits = "—";
+    private bool _hasCurrentSnapshot;
+    private bool _modelLocked;
+    private int _snapshotEpoch;
     private string _analysisStatusSummary = "Not queried";
     private string _validationStatusSummary = "Not run";
     private int _storyCount, _gridCount, _jointCount, _frameCount, _areaCount;
@@ -112,19 +115,20 @@ public sealed class DashboardViewModel : ObservableObject
     private readonly AsyncRelayCommand _createPatCmd;
     private readonly AsyncRelayCommand _assignAreaCmd;
     private readonly AsyncRelayCommand _extractResultsCmd;
+    private readonly AsyncRelayCommand _seismicCmd;
 
     public DashboardViewModel(OptiStructWorkspaceService workspace)
     {
         _workspace = workspace;
         _selectedModule = Modules[0];
 
-        ConnectCommand = new AsyncRelayCommand(ConnectAsync, onError: HandleError);
-        _disconnectCmd = new AsyncRelayCommand(DisconnectAsync, () => IsConnected, HandleError);
-        _refreshCmd = new AsyncRelayCommand(RefreshAllModelDataAsync, () => IsConnected, HandleError);
-        _qaCmd = new AsyncRelayCommand(RunModelQaAsync, () => IsConnected, HandleError);
-        _createPatCmd = new AsyncRelayCommand(CreateLoadPatternAsync, () => IsConnected, HandleError);
-        _assignAreaCmd = new AsyncRelayCommand(AssignAreaLoadAsync, () => IsConnected, HandleError);
-        _extractResultsCmd = new AsyncRelayCommand(ExtractModalAndResultsAsync, () => IsConnected, HandleError);
+        ConnectCommand = new AsyncRelayCommand(ConnectAsync, onError: HandleModelReadError);
+        _disconnectCmd = new AsyncRelayCommand(DisconnectAsync, () => IsConnected, HandleModelReadError);
+        _refreshCmd = new AsyncRelayCommand(RefreshAllModelDataAsync, () => IsConnected, HandleModelReadError);
+        _qaCmd = new AsyncRelayCommand(RunModelQaAsync, () => HasCurrentSnapshot, HandleModelReadError);
+        _createPatCmd = new AsyncRelayCommand(CreateLoadPatternAsync, CanAttemptModelWrite, HandleError);
+        _assignAreaCmd = new AsyncRelayCommand(AssignAreaLoadAsync, CanAttemptModelWrite, HandleError);
+        _extractResultsCmd = new AsyncRelayCommand(ExtractModalAndResultsAsync, () => HasCurrentSnapshot, HandleModelReadError);
 
         DisconnectCommand = _disconnectCmd;
         RefreshModelCommand = _refreshCmd;
@@ -133,7 +137,8 @@ public sealed class DashboardViewModel : ObservableObject
         AssignAreaLoadCommand = _assignAreaCmd;
         ExtractResultsCommand = _extractResultsCmd;
 
-        RunSeismicCheckCommand = new AsyncRelayCommand(RunSeismicCheckAsync, onError: HandleError);
+        _seismicCmd = new AsyncRelayCommand(RunSeismicCheckAsync, () => HasCurrentSnapshot && Stories.Count > 0 && ModalModes.Count > 0 && StoryDrifts.Count > 0, HandleError);
+        RunSeismicCheckCommand = _seismicCmd;
         ComputeRsaCommand = new SyncRelayCommand(ComputeRsaScale, onError: HandleError);
         RunRccBeamCommand = new SyncRelayCommand(RunRccBeamDesign, onError: HandleError);
         RunSteelCheckCommand = new SyncRelayCommand(RunSteelCheck, onError: HandleError);
@@ -203,7 +208,30 @@ public sealed class DashboardViewModel : ObservableObject
     public int FrameCount { get => _frameCount; set => SetProperty(ref _frameCount, value); }
     public int AreaCount { get => _areaCount; set => SetProperty(ref _areaCount, value); }
     public string StatusMessage { get => _statusMessage; set => SetProperty(ref _statusMessage, value); }
-    public bool DryRunWrites { get => _dryRunWrites; set => SetProperty(ref _dryRunWrites, value); }
+    public bool DryRunWrites
+    {
+        get => _dryRunWrites;
+        set { if (SetProperty(ref _dryRunWrites, value)) NotifyModelCommands(); }
+    }
+
+    public bool HasCurrentSnapshot
+    {
+        get => _hasCurrentSnapshot;
+        private set { if (SetProperty(ref _hasCurrentSnapshot, value)) NotifyModelCommands(); }
+    }
+
+    public bool CanEnableLiveWrites => HasCurrentSnapshot && !_modelLocked && !string.IsNullOrWhiteSpace(ActiveModelPath);
+    private bool CanAttemptModelWrite() => HasCurrentSnapshot && (DryRunWrites || CanEnableLiveWrites);
+
+    private void NotifyModelCommands()
+    {
+        RaisePropertyChanged(nameof(CanEnableLiveWrites));
+        _qaCmd.RaiseCanExecuteChanged();
+        _extractResultsCmd.RaiseCanExecuteChanged();
+        _seismicCmd.RaiseCanExecuteChanged();
+        _createPatCmd.RaiseCanExecuteChanged();
+        _assignAreaCmd.RaiseCanExecuteChanged();
+    }
     public DesignJurisdiction SelectedJurisdiction { get => _selectedJurisdiction; set => SetProperty(ref _selectedJurisdiction, value); }
 
     public string NewPatternName { get => _newPatternName; set => SetProperty(ref _newPatternName, value); }
@@ -283,13 +311,15 @@ public sealed class DashboardViewModel : ObservableObject
 
     public async Task InitializeIfConnectedAsync()
     {
-        if (_workspace.Gateway.IsConnected)
-            await RefreshAllModelDataAsync().ConfigureAwait(true);
+        if (!_workspace.Gateway.IsConnected) return;
+        try { await RefreshAllModelDataAsync().ConfigureAwait(true); }
+        catch (Exception ex) { HandleModelReadError(ex); }
     }
 
     private async Task ConnectAsync()
     {
-        StatusMessage = "Connecting to active CSI ETABS instance...";
+        InvalidateModelData();
+        StatusMessage = "Connecting to CSI ETABS. Confirm the full attached model path after connection.";
         var info = await _workspace.Gateway.ConnectAsync(new ConnectEtabsCommand(AttachToExisting: true, LaunchIfNeeded: false, Actor: "Desktop")).ConfigureAwait(true);
         ApplyConnectionInfo(info);
         if (info.IsConnected) await RefreshAllModelDataAsync().ConfigureAwait(true);
@@ -298,6 +328,7 @@ public sealed class DashboardViewModel : ObservableObject
 
     private async Task DisconnectAsync()
     {
+        InvalidateModelData();
         var info = await _workspace.Gateway.DisconnectAsync("Desktop").ConfigureAwait(true);
         ApplyConnectionInfo(info);
         StatusMessage = info.StatusMessage ?? "Disconnected.";
@@ -306,8 +337,14 @@ public sealed class DashboardViewModel : ObservableObject
 
     private async Task RefreshAllModelDataAsync()
     {
+        InvalidateModelData();
+        int epoch = _snapshotEpoch;
+        StatusMessage = "Refreshing ETABS model data…";
         var snap = await _workspace.Gateway.CaptureModelSnapshotAsync().ConfigureAwait(true);
+        if (epoch != _snapshotEpoch) return;
         ApplyConnectionInfo(snap.Summary.Connection);
+        if (!snap.Summary.Connection.IsConnected)
+            throw new InvalidOperationException("ETABS model is not connected.");
         StoryCount = snap.Summary.StoryCount;
         GridCount = snap.Summary.GridSystemCount;
         JointCount = snap.Summary.JointCount;
@@ -324,14 +361,17 @@ public sealed class DashboardViewModel : ObservableObject
         Replace(LoadCases, snap.LoadCases);
         Replace(LoadCombos, snap.LoadCombos);
 
-        string warnSuffix = snap.Summary.Warnings.Count > 0 ? $" ({snap.Summary.Warnings.Count} warning(s))" : "";
+        HasCurrentSnapshot = true;
+        string warnSuffix = snap.Summary.Warnings.Count > 0 ? $" ({snap.Summary.Warnings.Count} read warning(s); inventory may be incomplete)" : "";
         StatusMessage = $"Model refreshed: {snap.Summary.Connection.ModelName} ({StoryCount} stories, {FrameCount} frames, {AreaCount} areas){warnSuffix}.";
         RefreshAuditLog();
     }
 
     private async Task RunModelQaAsync()
     {
+        int epoch = _snapshotEpoch;
         var report = await _workspace.RunModelQaAsync(SelectedJurisdiction, "Desktop").ConfigureAwait(true);
+        if (epoch != _snapshotEpoch) return;
         Replace(QaChecks, report.Checks);
         ActiveReportMarkdown = OptiStructWorkspaceService.FormatCalculationReportMarkdown(report);
         ValidationStatusSummary = $"{report.OverallStatus} ({report.Checks.Count(c => c.Status == CheckStatus.Pass)}/{report.Checks.Count} pass)";
@@ -342,21 +382,24 @@ public sealed class DashboardViewModel : ObservableObject
     private async Task CreateLoadPatternAsync()
     {
         double sw = ParseDouble(NewPatternSelfWeight, "Self Weight");
+        bool dryRun = DryRunWrites;
+        await VerifyWriteTargetAsync(dryRun).ConfigureAwait(true);
         var res = await _workspace.Gateway.CreateLoadPatternAsync(new CreateLoadPatternCommand(
-            NewPatternName, NewPatternType, sw, DryRun: DryRunWrites, Actor: "Desktop")).ConfigureAwait(true);
-        StatusMessage = $"[{(res.DryRun ? "DRY-RUN" : "APPLIED")}] {res.Summary}";
+            NewPatternName, NewPatternType, sw, DryRun: dryRun, Actor: "Desktop")).ConfigureAwait(true);
+        await PresentModificationStatusAsync(res).ConfigureAwait(true);
         ActiveReportMarkdown = $"# Load Pattern Operation ({res.AuditEntryId})\n\n- **DryRun:** {res.DryRun}\n- **Summary:** {res.Summary}\n\n" +
                                string.Join("\n", res.PlannedOrAppliedActions.Select(a => $"- `{a}`"));
-        if (!res.DryRun && res.Succeeded) await RefreshAllModelDataAsync().ConfigureAwait(true);
         RefreshAuditLog();
     }
 
     private async Task AssignAreaLoadAsync()
     {
         double val = ParseDouble(AssignAreaValueKpa, "Area Load (kPa)");
+        bool dryRun = DryRunWrites;
+        await VerifyWriteTargetAsync(dryRun).ConfigureAwait(true);
         var res = await _workspace.Gateway.AssignAreaLoadAsync(new AssignAreaLoadCommand(
-            AssignTargetArea, AssignPatternName, val, DryRun: DryRunWrites, Actor: "Desktop")).ConfigureAwait(true);
-        StatusMessage = $"[{(res.DryRun ? "DRY-RUN" : "APPLIED")}] {res.Summary}";
+            AssignTargetArea, AssignPatternName, val, DryRun: dryRun, Actor: "Desktop")).ConfigureAwait(true);
+        await PresentModificationStatusAsync(res).ConfigureAwait(true);
         ActiveReportMarkdown = $"# Area Load Assignment ({res.AuditEntryId})\n\n- **Units:** {res.Units}\n- **DryRun:** {res.DryRun}\n\n" +
                                string.Join("\n", res.PlannedOrAppliedActions.Select(a => $"- `{a}`"));
         RefreshAuditLog();
@@ -364,19 +407,23 @@ public sealed class DashboardViewModel : ObservableObject
 
     private async Task ExtractModalAndResultsAsync()
     {
+        int epoch = _snapshotEpoch;
         var modes = await _workspace.Gateway.GetModalResultsAsync("MODAL").ConfigureAwait(true);
-        Replace(ModalModes, modes);
         var drifts = await _workspace.Gateway.GetStoryDriftsAsync().ConfigureAwait(true);
-        Replace(StoryDrifts, drifts);
         var reactions = await _workspace.Gateway.GetBaseReactionsAsync().ConfigureAwait(true);
+        if (epoch != _snapshotEpoch) return;
+        Replace(ModalModes, modes);
+        Replace(StoryDrifts, drifts);
         Replace(BaseReactions, reactions);
+        _seismicCmd.RaiseCanExecuteChanged();
         StatusMessage = $"Extracted {modes.Count} modes, {drifts.Count} drift rows, and {reactions.Count} base reaction rows (SI).";
         RefreshAuditLog();
     }
 
     private async Task RunSeismicCheckAsync()
     {
-        double h = Stories.Count > 0 ? Math.Max(Stories.Sum(s => s.HeightM), 1.0) : 30.0;
+        double h = Stories.Sum(s => s.HeightM);
+        if (!double.IsFinite(h) || h <= 0) throw new InvalidOperationException("Valid model story heights are required.");
         var report = _workspace.SeismicEngine.EvaluateSeismicPerformance(new SeismicCheckInput(
             SelectedJurisdiction, h, 20.0, 20.0, "RC_MRF", ModalModes.ToList(), StoryDrifts.ToList()));
         Replace(SeismicChecks, report.Checks);
@@ -446,8 +493,77 @@ public sealed class DashboardViewModel : ObservableObject
         EtabsVersion = info.IsConnected ? info.EtabsVersion : "—";
         ActiveModelName = info.IsConnected ? info.ModelName : "(No model connected)";
         ActiveModelPath = info.ModelFilePath;
-        PresentUnits = info.PresentUnits.ToString();
+        PresentUnits = info.IsConnected ? info.PresentUnits.ToString() : "—";
+        _modelLocked = !info.IsConnected || info.IsModelLocked;
         if (!string.IsNullOrWhiteSpace(info.StatusMessage)) StatusMessage = info.StatusMessage;
+    }
+
+    private async Task VerifyWriteTargetAsync(bool dryRun)
+    {
+        if (!HasCurrentSnapshot) throw new InvalidOperationException("Refresh the current model before a load operation.");
+        int epoch = _snapshotEpoch;
+        string displayedPath = ActiveModelPath;
+        EtabsConnectionInfo live;
+        try { live = await _workspace.Gateway.GetConnectionStatusAsync().ConfigureAwait(true); }
+        catch (Exception ex) { HandleModelReadError(ex); throw; }
+        if (epoch != _snapshotEpoch || !live.IsConnected ||
+            !string.Equals(live.ModelFilePath, displayedPath, StringComparison.OrdinalIgnoreCase))
+        {
+            InvalidateModelData();
+            throw new InvalidOperationException("The ETABS target changed or disconnected. Refresh before retrying.");
+        }
+        if (!dryRun && (live.IsModelLocked || string.IsNullOrWhiteSpace(displayedPath)))
+        {
+            DryRunWrites = true;
+            throw new InvalidOperationException("Live writes require the displayed saved, unlocked model. Dry-run has been restored.");
+        }
+    }
+
+    private async Task PresentModificationStatusAsync(ModificationResult result)
+    {
+        string status = FormatModificationStatus(result);
+        if (!result.DryRun && result.AppliedToModel && result.Succeeded)
+        {
+            try { await RefreshAllModelDataAsync().ConfigureAwait(true); }
+            catch (Exception ex)
+            {
+                HandleModelReadError(ex);
+                status += $" Snapshot refresh failed: {ex.Message}";
+            }
+        }
+        StatusMessage = status;
+    }
+
+    internal static string FormatModificationStatus(ModificationResult result)
+    {
+        string tag = !result.Succeeded ? "FAILED" : result.DryRun ? "DRY-RUN" : result.AppliedToModel ? "APPLIED" : "NOT APPLIED";
+        return $"[{tag}] {result.Summary}";
+    }
+
+    private void HandleModelReadError(Exception error)
+    {
+        InvalidateModelData();
+        IsConnected = _workspace.Gateway.IsConnected;
+        ConnectionStatus = IsConnected ? "Attached · data unavailable" : "Disconnected";
+        ActiveModelName = "(Model data unavailable)";
+        ActiveModelPath = "";
+        EtabsVersion = "—";
+        PresentUnits = "—";
+        HandleError(error);
+    }
+
+    private void InvalidateModelData()
+    {
+        ++_snapshotEpoch;
+        HasCurrentSnapshot = false;
+        DryRunWrites = true;
+        StoryCount = GridCount = JointCount = FrameCount = AreaCount = 0;
+        AnalysisStatusSummary = "Not queried";
+        ValidationStatusSummary = "Not run";
+        ActiveReportMarkdown = "# No current model report";
+        Stories.Clear(); Grids.Clear(); Materials.Clear(); FrameSections.Clear(); AreaSections.Clear();
+        LoadPatterns.Clear(); LoadCases.Clear(); LoadCombos.Clear();
+        ModalModes.Clear(); StoryDrifts.Clear(); BaseReactions.Clear(); QaChecks.Clear(); SeismicChecks.Clear();
     }
 
     private void RefreshAuditLog() => Replace(AuditEntries, _workspace.Audit.GetEntries(200));
