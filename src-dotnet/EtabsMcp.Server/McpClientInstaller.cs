@@ -120,8 +120,8 @@ public static class McpClientInstaller
             if (existed)
             {
                 existing = File.ReadAllText(target.ConfigPath, Encoding.UTF8);
-                backupPath = target.ConfigPath + $".bak.{DateTime.Now:yyyyMMdd_HHmmss}";
-                File.Copy(target.ConfigPath, backupPath, overwrite: true);
+                backupPath = target.ConfigPath + $".bak.{DateTime.UtcNow:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}";
+                File.Copy(target.ConfigPath, backupPath, overwrite: false);
             }
 
             string updated = target.Format switch
@@ -131,7 +131,7 @@ public static class McpClientInstaller
                 _ => throw new NotSupportedException($"Unsupported config format: {target.Format}")
             };
 
-            File.WriteAllText(target.ConfigPath, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            WriteConfigAtomically(target.ConfigPath, updated);
             return new InstallOperationResult(target, true, existed ? "Updated" : "Created", backupPath);
         }
         catch (Exception ex)
@@ -148,8 +148,8 @@ public static class McpClientInstaller
                 return new InstallOperationResult(target, true, "Not present", null);
 
             string existing = File.ReadAllText(target.ConfigPath, Encoding.UTF8);
-            string backupPath = target.ConfigPath + $".bak.{DateTime.Now:yyyyMMdd_HHmmss}";
-            File.Copy(target.ConfigPath, backupPath, overwrite: true);
+            string backupPath = target.ConfigPath + $".bak.{DateTime.UtcNow:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}";
+            File.Copy(target.ConfigPath, backupPath, overwrite: false);
 
             string updated = target.Format switch
             {
@@ -158,12 +158,28 @@ public static class McpClientInstaller
                 _ => existing
             };
 
-            File.WriteAllText(target.ConfigPath, updated, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            WriteConfigAtomically(target.ConfigPath, updated);
             return new InstallOperationResult(target, true, "Removed", backupPath);
         }
         catch (Exception ex)
         {
             return new InstallOperationResult(target, false, "Failed", null, ex.Message);
+        }
+    }
+
+    private static void WriteConfigAtomically(string path, string content)
+    {
+        string temporary = path + $".tmp.{Guid.NewGuid():N}";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+                writer.Write(content);
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporary);
         }
     }
 
