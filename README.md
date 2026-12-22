@@ -16,6 +16,8 @@ dotnet build OptiStruct.ETABS.sln -c Release --nologo
 dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
 ```
 
+See [client setup, GUI boundaries, and compact result paging](docs/engineering/MCP_CLIENT_AND_COMPACT_RESULTS.md).
+
 ## Legacy Single-File MCP Suite (`src-dotnet/EtabsMcp.sln`)
 
 | Project | Output | Purpose |

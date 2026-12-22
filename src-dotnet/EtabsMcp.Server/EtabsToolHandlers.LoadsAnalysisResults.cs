@@ -762,6 +762,9 @@ public sealed partial class EtabsToolHandlers
         catch (Exception ex) { return Err(ex.Message); }
     }
 
+    internal string GetTableData(string tableKey, string groupName, System.Text.Json.Nodes.JsonObject? response) =>
+        response is null ? GetTableData(tableKey, groupName) : McpTableProjection.Read(_etabs, "ETABS", tableKey, groupName, response);
+
     public string GetTableData(string tableKey, string groupName = "")
     {
         try

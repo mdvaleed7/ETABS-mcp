@@ -304,7 +304,7 @@ public static class McpClientInstaller
         Console.WriteLine($"Server key   : {p.ServerKey}");
         Console.WriteLine($"Install path : {installPath} ({(File.Exists(installPath) ? "Installed" : "Not installed yet")})");
         Console.WriteLine();
-        Console.WriteLine("Detected AI MCP Clients:");
+        Console.WriteLine("AI client configuration targets (files only; apps not tested):");
         for (int i = 0; i < allTargets.Count; i++)
         {
             var t = allTargets[i];
@@ -400,9 +400,10 @@ public static class McpClientInstaller
 
         bool selfCheck = RunProtocolSelfCheck(p);
         Console.WriteLine($"\nProtocol Self-Check : {(selfCheck ? "PASS (JSON-RPC 2.0 initialize + tools/list OK)" : "FAIL")}");
-        Console.WriteLine($"Next Steps          : 1) Open {p.ProductDisplayName} with your model.");
-        Console.WriteLine("                      2) Restart Claude / Codex / Gemini / Cursor.");
+        Console.WriteLine($"Next Steps          : 1) Open {p.ProductDisplayName} with a disposable model copy.");
+        Console.WriteLine("                      2) Restart only the clients you configured.");
         Console.WriteLine($"                      3) Ask the AI: \"Check {p.ProductDisplayName} connection status\".");
+        Console.WriteLine("Read-only by default. Client registration is not live CSI validation. Approve any model data sharing in your AI client.");
 
         if (!Console.IsInputRedirected && !installAll && string.IsNullOrWhiteSpace(explicitClients))
         {

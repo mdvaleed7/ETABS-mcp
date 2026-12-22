@@ -168,7 +168,7 @@ public sealed class McpStdioServer
 
             // Database Tables (4)
             "etabs_get_available_tables" => _h.GetAvailableTables(),
-            "etabs_get_table_data" => _h.GetTableData(Str(a, "table_key"), Str(a, "group_name")),
+            "etabs_get_table_data" => _h.GetTableData(Str(a, "table_key"), Str(a, "group_name"), a["table_response"] as JsonObject),
             "etabs_set_table_data" => _h.SetTableData(Str(a, "table_key"), StrList(a, "fields") ?? new(), StrGrid(a, "data_rows")),
             "etabs_apply_table_edits" => _h.ApplyTableEdits(Bool(a, "fill_import_log", true)),
 
@@ -302,7 +302,7 @@ public sealed class McpStdioServer
 
             // Database Tables (4)
             T("etabs_get_available_tables", "List all ETABS database tables (key, name, import type, is_empty)."),
-            T("etabs_get_table_data", "Read rows of any ETABS database table.", new { table_key = S, group_name = S }, new[] { "table_key" }),
+            T("etabs_get_table_data", "Read rows of any ETABS database table.", new { table_key = S, group_name = S, table_response = new { type = "object", description = "Opt in: mode=summary for field keys/units or mode=rows for positional pages. Omit for legacy detail.", properties = new { mode = S, fields = new { type = "array", items = S }, offset = new { type = "integer" }, limit = new { type = "integer" }, snapshot = S } } }, new[] { "table_key" }),
             T("etabs_set_table_data", "Stage interactive edits for an ETABS database table.", new { table_key = S, fields = AS, data_rows = new { type = "array", items = AS } }, new[] { "table_key", "fields", "data_rows" }),
             T("etabs_apply_table_edits", "Apply staged interactive database table edits.", new { fill_import_log = B }),
 

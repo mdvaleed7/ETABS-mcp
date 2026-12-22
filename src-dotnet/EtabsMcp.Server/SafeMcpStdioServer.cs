@@ -145,7 +145,7 @@ public sealed class SafeMcpStdioServer
 
             // Database Tables & Guarded Raw API (5)
             "safe_get_available_tables" => _h.GetAvailableTables(Str(a, "filter_keyword")),
-            "safe_get_table_data" => _h.GetTableData(Str(a, "table_key"), Str(a, "group_name")),
+            "safe_get_table_data" => _h.GetTableData(Str(a, "table_key"), Str(a, "group_name"), a["table_response"] as JsonObject),
             "safe_set_table_data" => _h.SetTableData(Str(a, "table_key"), StrList(a, "fields") ?? new(), StrGrid(a, "data_rows")),
             "safe_apply_table_edits" => _h.ApplyTableEdits(Bool(a, "fill_import_log", true)),
             "safe_call_api" => _h.CallRawApi(Str(a, "interface_path"), Str(a, "method_name"), ReadArgArray(a["arguments"])),
@@ -246,7 +246,7 @@ public sealed class SafeMcpStdioServer
 
             // Database Tables & Guarded Raw API (5)
             T("safe_get_available_tables", "List all CSI SAFE database tables (optionally filtered by keyword, e.g. 'Punching', 'Soil', 'Strip').", new { filter_keyword = S }),
-            T("safe_get_table_data", "Read rows of any CSI SAFE database table.", new { table_key = S, group_name = S }, new[] { "table_key" }),
+            T("safe_get_table_data", "Read rows of any CSI SAFE database table.", new { table_key = S, group_name = S, table_response = new { type = "object", description = "Opt in: mode=summary for field keys/units or mode=rows for positional pages. Omit for legacy detail.", properties = new { mode = S, fields = new { type = "array", items = S }, offset = new { type = "integer" }, limit = new { type = "integer" }, snapshot = S } } }, new[] { "table_key" }),
             T("safe_set_table_data", "Stage interactive edits for a CSI SAFE database table.", new { table_key = S, fields = AS, data_rows = new { type = "array", items = AS } }, new[] { "table_key", "fields", "data_rows" }),
             T("safe_apply_table_edits", "Apply staged interactive database table edits in CSI SAFE.", new { fill_import_log = B }),
             T("safe_call_api", "Guarded escape hatch to invoke any public CSI SAFE SapModel COM method (blocks ApplicationExit and private/dunder traversal).", new { interface_path = S, method_name = S, arguments = new { type = "array" } }, new[] { "method_name" }),
