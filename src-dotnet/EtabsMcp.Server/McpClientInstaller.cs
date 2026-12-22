@@ -288,8 +288,17 @@ public static class McpClientInstaller
         bool uninstall = args.Contains("--uninstall", StringComparer.OrdinalIgnoreCase);
         bool installAll = args.Contains("--all", StringComparer.OrdinalIgnoreCase);
         string? explicitClients = null;
-        for (int i = 0; i < args.Length - 1; i++)
-            if (args[i].Equals("--clients", StringComparison.OrdinalIgnoreCase)) explicitClients = args[i + 1];
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (!args[i].Equals("--clients", StringComparison.OrdinalIgnoreCase)) continue;
+            if (installAll || explicitClients is not null || i + 1 >= args.Length ||
+                string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                Console.Error.WriteLine("Use either --all or a single --clients ID[,ID...] option.");
+                return 1;
+            }
+            explicitClients = args[++i];
+        }
 
         string installPath = GetDefaultInstallPath(p);
         Console.WriteLine($"Server key   : {p.ServerKey}");
@@ -318,9 +327,9 @@ public static class McpClientInstaller
             var ids = explicitClients.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             selected = allTargets.Where(t => ids.Contains(t.Id)).ToList();
-            if (selected.Count == 0)
+            if (selected.Count == 0 || selected.Count != ids.Count)
             {
-                Console.Error.WriteLine($"No matching clients for '{explicitClients}'. Valid IDs: {string.Join(", ", allTargets.Select(t => t.Id))}");
+                Console.Error.WriteLine($"Unrecognized or missing client in '{explicitClients}'. Valid IDs: {string.Join(", ", allTargets.Select(t => t.Id))}");
                 return 1;
             }
         }
@@ -328,10 +337,14 @@ public static class McpClientInstaller
         {
             Console.Write(uninstall
                 ? $"Enter client numbers to REMOVE '{p.ServerKey}' from (e.g. 1,3 or 'all', or Enter to cancel): "
-                : $"Enter client numbers to CONFIGURE '{p.ServerKey}' (e.g. 1,2,3,4 or 'all' [default: all]): ");
+                : $"Enter client numbers to CONFIGURE '{p.ServerKey}' (e.g. 1,2,3,4 or 'all', or Enter to cancel): ");
             string? input = Console.ReadLine()?.Trim();
-            if (uninstall && string.IsNullOrEmpty(input)) return 0;
-            if (string.IsNullOrEmpty(input) || input.Equals("all", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(input))
+            {
+                Console.WriteLine("Cancelled. No client configurations changed.");
+                return 0;
+            }
+            if (input.Equals("all", StringComparison.OrdinalIgnoreCase))
             {
                 selected = allTargets.ToList();
             }
@@ -340,11 +353,17 @@ public static class McpClientInstaller
                 selected = new List<McpClientTarget>();
                 foreach (string tok in input.Split(',', ' ', StringSplitOptions.RemoveEmptyEntries))
                 {
-                    if (int.TryParse(tok, out int idx) && idx >= 1 && idx <= allTargets.Count)
-                        selected.Add(allTargets[idx - 1]);
+                    if (!int.TryParse(tok, out int idx) || idx < 1 || idx > allTargets.Count)
+                    {
+                        Console.Error.WriteLine($"Invalid client number '{tok}'. No client configurations changed.");
+                        return 1;
+                    }
+                    if (!selected.Contains(allTargets[idx - 1])) selected.Add(allTargets[idx - 1]);
                 }
             }
         }
+
+        if (selected.Count == 0) return 1;
 
         if (uninstall)
         {

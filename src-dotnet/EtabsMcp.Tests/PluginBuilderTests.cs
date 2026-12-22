@@ -107,6 +107,14 @@ public class PluginBuilderTests
             Assert.Contains("<ui:TitleBar", xaml);
             Assert.Contains("<ui:InfoBar", xaml);
             Assert.Contains("<ui:DataGrid", xaml);
+            Assert.Contains("AutomationProperties.Name=\"Read-only model summary\"", xaml);
+            Assert.Contains("IsEnabled=\"False\"", xaml);
+            Assert.Contains("AutoGenerateColumns=\"False\"", xaml);
+            string windowCs = File.ReadAllText(Path.Combine(tempRoot, "MainWindow.xaml.cs"));
+            Assert.Contains("await Dispatcher.Yield(DispatcherPriority.Background)", windowCs);
+            Assert.Contains("SummaryGrid.ItemsSource = null", windowCs);
+            Assert.DoesNotContain("Analysis Results Present", windowCs);
+            Assert.Contains("Could not write CSV", windowCs);
 
             string themeCs = File.ReadAllText(Path.Combine(tempRoot, "ThemeHelper.cs"));
             Assert.Contains("ThemesDictionary", themeCs);

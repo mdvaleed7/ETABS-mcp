@@ -105,5 +105,18 @@ public sealed class InstallerRegressionTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(target.ConfigPath)!, "*.tmp.*"));
     }
 
+    [Theory]
+    [InlineData("--install --clients")]
+    [InlineData("--install --clients --all")]
+    [InlineData("--install --clients codex,typo")]
+    [InlineData("--install --all --clients codex")]
+    [InlineData("--install --clients codex --clients cursor")]
+    public void InvalidClientSelectionNeverWritesConfig(string args)
+    {
+        var targets = McpClientInstaller.GetDefaultTargets(_root.FullName, _root.FullName);
+        Assert.Equal(1, McpClientInstaller.RunInteractiveWizard(args.Split(' '), McpInstallerProfile.Etabs, targets));
+        Assert.Empty(_root.GetFileSystemInfos());
+    }
+
     public void Dispose() => _root.Delete(recursive: true);
 }

@@ -824,7 +824,9 @@ public sealed class PluginEngine
     {
         string ver = "";
         double verNum = 0;
-        _sapModel.GetVersion(ref ver, ref verNum);
+        int versionStatus = _sapModel.GetVersion(ref ver, ref verNum);
+        if (versionStatus != 0)
+            throw new InvalidOperationException($"CSI GetVersion returned code {versionStatus}.");
 
         string file = _sapModel.GetModelFilename(true) ?? "(unsaved)";
         string units = _sapModel.GetPresentUnits().ToString();
@@ -856,7 +858,9 @@ public sealed class PluginEngine
             throw new InvalidOperationException($"DatabaseTables.GetTableForDisplayArray('{tableKey}') returned code {ret}.");
 
         var rows = new List<Dictionary<string, string>>(numRecords);
-        if (fieldsIncluded.Length == 0 || numRecords == 0) return (fieldsIncluded, rows);
+        if (numRecords == 0) return (fieldsIncluded, rows);
+        if (fieldsIncluded.Length == 0 || (long)numRecords * fieldsIncluded.Length != tableData.LongLength)
+            throw new InvalidOperationException($"CSI returned incomplete data for table '{tableKey}'.");
 
         for (int r = 0; r < numRecords; r++)
         {
@@ -864,7 +868,8 @@ public sealed class PluginEngine
             for (int c = 0; c < fieldsIncluded.Length; c++)
             {
                 int idx = r * fieldsIncluded.Length + c;
-                dict[fieldsIncluded[c]] = idx < tableData.Length ? tableData[idx] : "";
+                if (string.IsNullOrWhiteSpace(fieldsIncluded[c]) || !dict.TryAdd(fieldsIncluded[c], tableData[idx]))
+                    throw new InvalidOperationException($"CSI returned missing or duplicate field names for table '{tableKey}'.");
             }
             rows.Add(dict);
         }
@@ -904,8 +909,8 @@ public static class ThemeHelper
     Title="{{EscapeXml(name)}} — CSI {{_product.ProductName}}"
     Width="980"
     Height="640"
-    MinWidth="760"
-    MinHeight="500"
+    MinWidth="430"
+    MinHeight="390"
     ExtendsContentIntoTitleBar="True"
     WindowBackdropType="Mica"
     WindowStartupLocation="CenterScreen">
@@ -930,34 +935,41 @@ public static class ThemeHelper
             </Grid.RowDefinitions>
 
             <!-- Action & Theme Toolbar -->
-            <DockPanel Grid.Row="0" Margin="0,0,0,12">
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+            <WrapPanel Grid.Row="0" Margin="0,0,0,12">
+                <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
                     <ui:Button
+                        x:Name="RefreshButton"
+                        AutomationProperties.Name="Refresh active model summary"
                         Content="Refresh Model"
                         Appearance="Primary"
                         Icon="{ui:SymbolIcon ArrowClockwise24}"
                         Click="RefreshButton_Click"
                         Margin="0,0,8,0" />
                     <ui:Button
+                        x:Name="ExportButton"
+                        AutomationProperties.Name="Export model summary to CSV"
+                        IsEnabled="False"
                         Content="Export CSV"
                         Appearance="Secondary"
                         Icon="{ui:SymbolIcon ArrowExport24}"
                         Click="ExportCsvButton_Click" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                     <ui:ToggleSwitch
                         x:Name="ThemeToggle"
+                        AutomationProperties.Name="Dark appearance"
                         IsChecked="True"
                         OnContent="Dark"
                         OffContent="Light"
                         Checked="ThemeToggle_Changed"
                         Unchecked="ThemeToggle_Changed" />
                 </StackPanel>
-            </DockPanel>
+            </WrapPanel>
 
             <!-- Status InfoBar -->
             <ui:InfoBar
                 x:Name="StatusBanner"
+                AutomationProperties.LiveSetting="Polite"
                 Grid.Row="1"
                 Title="CSI {{_product.ProductName}} Session"
                 Message="Loading active model summary..."
@@ -967,7 +979,7 @@ public static class ThemeHelper
                 Margin="0,0,0,12" />
 
             <!-- Engineering KPI Cards -->
-            <UniformGrid Grid.Row="2" Columns="4" Margin="0,0,0,12">
+            <UniformGrid Grid.Row="2" Columns="2" Margin="0,0,0,12">
                 <ui:Card Padding="12" Margin="0,0,8,0">
                     <StackPanel>
                         <ui:TextBlock Text="Points / Joints" FontTypography="Caption" Appearance="Secondary" />
@@ -998,9 +1010,15 @@ public static class ThemeHelper
             <ui:DataGrid
                 x:Name="SummaryGrid"
                 Grid.Row="3"
-                AutoGenerateColumns="True"
+                AutomationProperties.Name="Read-only model summary"
+                AutoGenerateColumns="False"
                 IsReadOnly="True"
-                CanUserSortColumns="True" />
+                CanUserSortColumns="True">
+                <ui:DataGrid.Columns>
+                    <DataGridTextColumn Header="Property" Binding="{Binding Property}" Width="165" />
+                    <DataGridTextColumn Header="Value" Binding="{Binding Value}" Width="*" MinWidth="120" />
+                </ui:DataGrid.Columns>
+            </ui:DataGrid>
         </Grid>
     </Grid>
 </ui:FluentWindow>
@@ -1011,7 +1029,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
@@ -1021,27 +1041,31 @@ namespace {{name}};
 
 public partial class MainWindow : FluentWindow
 {
-    private readonly PluginEngine _engine;
+    private readonly Func<ModelSummary> _readSummary;
     private readonly cPluginCallback? _pluginCallback;
     private List<PropertyRow> _currentRows = new();
+    private bool _busy;
 
     public MainWindow(cSapModel sapModel, cPluginCallback? pluginCallback)
+        : this(new PluginEngine(sapModel).CollectModelSummary, pluginCallback) { }
+
+    internal MainWindow(Func<ModelSummary> readSummary, cPluginCallback? pluginCallback)
     {
-        _engine = new PluginEngine(sapModel);
+        _readSummary = readSummary;
         _pluginCallback = pluginCallback;
 
         // Inject WPF-UI Fluent resources BEFORE InitializeComponent (works inside CSI host without App.xaml).
         ThemeHelper.ApplyTo(this, ApplicationTheme.Dark);
         InitializeComponent();
 
-        Loaded += (_, _) => LoadSummary();
+        Loaded += async (_, _) => await LoadSummaryAsync();
         Closed += (_, _) =>
         {
             try { _pluginCallback?.Finish(0); } catch { }
         };
     }
 
-    private void RefreshButton_Click(object sender, RoutedEventArgs e) => LoadSummary();
+    private async void RefreshButton_Click(object sender, RoutedEventArgs e) => await LoadSummaryAsync();
 
     private void ThemeToggle_Changed(object sender, RoutedEventArgs e)
     {
@@ -1055,26 +1079,55 @@ public partial class MainWindow : FluentWindow
         var dlg = new SaveFileDialog
         {
             Filter = "CSV files (*.csv)|*.csv",
-            FileName = "{{EscapeCSharp(name)}}_Summary.csv"
+            FileName = "{{EscapeCSharp(name)}}_Summary.csv",
+            DefaultExt = ".csv",
+            AddExtension = true
         };
-        if (dlg.ShowDialog(this) != true) return;
+        if (!ExportButton.IsEnabled || dlg.ShowDialog(this) != true) return;
+        if (!string.Equals(Path.GetExtension(dlg.FileName), ".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            StatusBanner.Severity = InfoBarSeverity.Warning;
+            StatusBanner.Title = "CSV export not saved";
+            StatusBanner.Message = "Choose a filename ending in .csv.";
+            return;
+        }
 
         var sb = new StringBuilder();
         sb.AppendLine("Property,Value");
         foreach (var row in _currentRows)
             sb.AppendLine($"\"{row.Property.Replace("\"", "\"\"")}\",\"{row.Value.Replace("\"", "\"\"")}\"");
-        File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(false));
+        try { File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(false)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusBanner.Severity = InfoBarSeverity.Error;
+            StatusBanner.Title = "Could not write CSV";
+            StatusBanner.Message = ex.Message;
+            return;
+        }
 
         StatusBanner.Severity = InfoBarSeverity.Success;
         StatusBanner.Title = "Exported CSV";
         StatusBanner.Message = dlg.FileName;
     }
 
-    private void LoadSummary()
+    private async Task LoadSummaryAsync()
     {
+        if (_busy) return;
+        _busy = true;
+        RefreshButton.IsEnabled = false;
+        ExportButton.IsEnabled = false;
+        _currentRows = new();
+        SummaryGrid.ItemsSource = null;
+        KpiPoints.Text = KpiFrames.Text = KpiAreas.Text = KpiCases.Text = "-";
+        StatusBanner.Severity = InfoBarSeverity.Informational;
+        StatusBanner.Title = "Reading active model";
+        StatusBanner.Message = "Read-only CSI query. In-progress CSI calls cannot be cancelled.";
         try
         {
-            var s = _engine.CollectModelSummary();
+            // Let WPF paint the busy state. The vendor COM call stays on its owning STA.
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (!IsLoaded) return;
+            var s = _readSummary();
             KpiPoints.Text = s.PointCount.ToString();
             KpiFrames.Text = s.FrameCount.ToString();
             KpiAreas.Text = s.AreaCount.ToString();
@@ -1085,23 +1138,29 @@ public partial class MainWindow : FluentWindow
                 new("CSI {{_product.ProductName}} Version", s.ProgramVersion),
                 new("Active Model", s.ModelFile),
                 new("Present Units", s.PresentUnits),
-                new("Model Locked", s.IsLocked ? "Yes (Analysis Results Present)" : "No"),
+                new("Model Locked", s.IsLocked ? "Yes" : "No"),
                 new("Points / Joints", s.PointCount.ToString()),
                 new("Frames", s.FrameCount.ToString()),
                 new("Areas / Slabs", s.AreaCount.ToString()),
                 new("Load Cases", s.LoadCaseCount.ToString())
             };
             SummaryGrid.ItemsSource = _currentRows;
+            ExportButton.IsEnabled = true;
 
             StatusBanner.Severity = InfoBarSeverity.Success;
             StatusBanner.Title = $"Connected to CSI {{_product.ProductName}} {s.ProgramVersion}";
-            StatusBanner.Message = $"Units: {s.PresentUnits} | Model: {Path.GetFileName(s.ModelFile)}";
+            StatusBanner.Message = $"Read-only | Units: {s.PresentUnits} | Model: {Path.GetFileName(s.ModelFile)}";
         }
         catch (Exception ex)
         {
             StatusBanner.Severity = InfoBarSeverity.Error;
-            StatusBanner.Title = "CSI API Error";
+            StatusBanner.Title = "Could not read CSI model";
             StatusBanner.Message = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+            RefreshButton.IsEnabled = true;
         }
     }
 }
