@@ -268,6 +268,7 @@ public class EtabsMcpTests
         Assert.Equal(new[] { 0.0, 0.0 }, (double[])setLoads.Args[6]!);
 
         // Modal 90% mass check + IS 1893 Zone IV scale factor + Database table rows
+        fake.Cases = fake.Cases.Append("MODAL").ToArray();
         string modal = h.GetModalResults("MODAL");
         Assert.Contains("\"pass\":true", modal);
         string is1893 = h.SetIs1893SeismicParams("EQX", "EQY", zone: "IV", importanceFactor: 1.2, responseReduction: 5.0);

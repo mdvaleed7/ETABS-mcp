@@ -15,10 +15,16 @@ public sealed class OptiStructMcpServer
     private readonly OptiStructToolRegistry _registry;
     private readonly McpStdioServer? _legacyServer;
 
-    public OptiStructMcpServer(OptiStructToolRegistry registry, McpStdioServer? legacyServer = null)
+    private readonly McpSafetyPolicy _safety;
+    private readonly Func<EtabsStatus> _status;
+
+    public OptiStructMcpServer(OptiStructToolRegistry registry, McpStdioServer? legacyServer = null,
+        McpSafetyPolicy? safety = null, Func<EtabsStatus>? status = null)
     {
         _registry = registry;
         _legacyServer = legacyServer;
+        _safety = safety ?? McpSafetyPolicy.ReadOnly;
+        _status = status ?? (() => new EtabsStatus(false, "", null));
     }
 
     public async Task RunAsync(TextReader input, TextWriter output, CancellationToken ct = default)
@@ -87,7 +93,15 @@ public sealed class OptiStructMcpServer
 
         if (name.StartsWith("optistruct_", StringComparison.Ordinal))
         {
-            string payload = await _registry.ExecuteAsync(name, args, ct).ConfigureAwait(false);
+            var definition = _registry.GetToolDefinitions().FirstOrDefault(tool => tool.Name == name);
+            bool isDryRun = definition?.SupportsDryRun == true &&
+                args["dry_run"] is JsonValue flag && flag.TryGetValue<bool>(out var requested) && requested;
+            string? rejection = name == "optistruct_connect"
+                ? _safety.AuthorizeLegacy("etabs_connect", args, _status)
+                : definition?.Mode == OperationMode.ModifiesModel && !isDryRun
+                    ? _safety.AuthorizeWrite(_status) : null;
+            string payload = rejection is not null ? McpSafetyPolicy.ErrorPayload(rejection)
+                : await _registry.ExecuteAsync(name, args, ct).ConfigureAwait(false);
             return JsonResult(id, new
             {
                 content = new[] { new { type = "text", text = payload } },

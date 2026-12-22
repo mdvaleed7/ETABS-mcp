@@ -1177,80 +1177,63 @@ public sealed class EtabsApiGateway : IEtabsGateway
 
     private OutputSelectionScope PushOutputSelection(string caseOrCombo)
     {
-        var savedCases = new List<(string Name, bool Selected)>();
-        var savedCombos = new List<(string Name, bool Selected)>();
-        bool captured = false;
+        var snapshot = new List<(string Name, bool IsCase, bool Selected)>();
+        foreach (var (interfacePath, isCase) in new[] { ("LoadCases", true), ("RespCombo", false) })
+        {
+            object?[] list = { 0, Array.Empty<string>() };
+            CheckRet(_transport.Invoke(interfacePath, "GetNameList", list, new[] { 0, 1 }), $"{interfacePath}.GetNameList");
+            var names = ToStrings(list[1]);
+            if (names.Length != ToInt(list[0]) || names.Any(string.IsNullOrWhiteSpace) ||
+                names.Distinct(StringComparer.Ordinal).Count() != names.Length)
+                throw new InvalidOperationException($"Could not snapshot complete CSI output selections for {interfacePath}.");
+            foreach (string name in names)
+            {
+                object?[] query = { name, false };
+                string method = isCase ? "GetCaseSelectedForOutput" : "GetComboSelectedForOutput";
+                CheckRet(_transport.Invoke("Results.Setup", method, query, new[] { 1 }), $"Results.Setup.{method}({name})");
+                snapshot.Add((name, isCase, Convert.ToBoolean(query[1], CultureInfo.InvariantCulture)));
+            }
+        }
 
-        // Snapshot current case/combo selections before modifying ETABS global output state.
+        if (snapshot.Count(item => item.Name.Equals(caseOrCombo, StringComparison.Ordinal)) != 1)
+            throw new InvalidOperationException($"Output case/combination '{caseOrCombo}' is missing or ambiguous.");
+
+        var changed = new Stack<(string Name, bool IsCase, bool Selected)>();
+        void Set(string name, bool isCase, bool selected)
+        {
+            string method = isCase ? "SetCaseSelectedForOutput" : "SetComboSelectedForOutput";
+            CheckRet(_transport.Invoke("Results.Setup", method, new object?[] { name, selected }), $"Results.Setup.{method}({name})");
+        }
+        void Restore()
+        {
+            var warnings = new List<string>();
+            while (changed.TryPop(out var item))
+            {
+                try { Set(item.Name, item.IsCase, item.Selected); }
+                catch (Exception ex) { warnings.Add(ex.Message); }
+            }
+            if (warnings.Count == 0) return;
+            LogReadWarnings("RestoreOutputSelection", warnings);
+            throw new InvalidOperationException("Could not restore CSI output selection. Verify selections before continuing. " +
+                string.Join("; ", warnings));
+        }
+
         try
         {
-            object?[] cList = { 0, Array.Empty<string>() };
-            if (ToInt(_transport.Invoke("LoadCases", "GetNameList", cList, new[] { 0, 1 })) == 0)
+            foreach (var item in snapshot)
             {
-                foreach (string nm in ToStrings(cList[1]))
-                {
-                    object?[] q = { nm, false };
-                    if (ToInt(_transport.Invoke("Results.Setup", "GetCaseSelectedForOutput", q, new[] { 1 })) == 0)
-                        savedCases.Add((nm, Convert.ToBoolean(q[1], CultureInfo.InvariantCulture)));
-                }
+                bool selected = item.Name.Equals(caseOrCombo, StringComparison.Ordinal);
+                if (item.Selected == selected) continue;
+                changed.Push(item);
+                Set(item.Name, item.IsCase, selected);
             }
-            object?[] kList = { 0, Array.Empty<string>() };
-            if (ToInt(_transport.Invoke("RespCombo", "GetNameList", kList, new[] { 0, 1 })) == 0)
-            {
-                foreach (string nm in ToStrings(kList[1]))
-                {
-                    object?[] q = { nm, false };
-                    if (ToInt(_transport.Invoke("Results.Setup", "GetComboSelectedForOutput", q, new[] { 1 })) == 0)
-                        savedCombos.Add((nm, Convert.ToBoolean(q[1], CultureInfo.InvariantCulture)));
-                }
-            }
-            captured = savedCases.Count > 0 || savedCombos.Count > 0;
+            return new OutputSelectionScope(Restore);
         }
-        catch (Exception ex)
+        catch
         {
-            LogReadWarnings("SnapshotOutputSelection", new[] { ex.Message });
+            Restore();
+            throw;
         }
-
-        CheckRet(_transport.Invoke("Results.Setup", "DeselectAllCasesAndCombosForOutput", Array.Empty<object?>()), "Results.Setup.DeselectAll");
-        int rc = ToInt(_transport.Invoke("Results.Setup", "SetCaseSelectedForOutput", new object?[] { caseOrCombo, true }));
-        if (rc != 0)
-        {
-            int rCombo = ToInt(_transport.Invoke("Results.Setup", "SetComboSelectedForOutput", new object?[] { caseOrCombo, true }));
-            if (rCombo != 0)
-            {
-                RestoreOutputSelection(captured, savedCases, savedCombos);
-                throw new InvalidOperationException($"Could not select '{caseOrCombo}' for output (case ret={rc}, combo ret={rCombo}).");
-            }
-        }
-
-        return new OutputSelectionScope(() => RestoreOutputSelection(captured, savedCases, savedCombos));
-    }
-
-    private void RestoreOutputSelection(bool captured, List<(string Name, bool Selected)> savedCases, List<(string Name, bool Selected)> savedCombos)
-    {
-        if (!captured) return;
-        var restoreWarnings = new List<string>();
-        try
-        {
-            _transport.Invoke("Results.Setup", "DeselectAllCasesAndCombosForOutput", Array.Empty<object?>());
-            foreach (var (name, sel) in savedCases)
-            {
-                if (!sel) continue;
-                int r = ToInt(_transport.Invoke("Results.Setup", "SetCaseSelectedForOutput", new object?[] { name, true }));
-                if (r != 0) restoreWarnings.Add($"Restore case '{name}' returned {r}.");
-            }
-            foreach (var (name, sel) in savedCombos)
-            {
-                if (!sel) continue;
-                int r = ToInt(_transport.Invoke("Results.Setup", "SetComboSelectedForOutput", new object?[] { name, true }));
-                if (r != 0) restoreWarnings.Add($"Restore combo '{name}' returned {r}.");
-            }
-        }
-        catch (Exception ex)
-        {
-            restoreWarnings.Add($"Output selection restore failed: {ex.Message}");
-        }
-        LogReadWarnings("RestoreOutputSelection", restoreWarnings);
     }
 
     private sealed class OutputSelectionScope : IDisposable

@@ -79,8 +79,7 @@ public sealed partial class SafeToolHandlers
         try
         {
             EnsureConnected();
-            if (!string.IsNullOrWhiteSpace(caseOrCombo))
-                SelectSingleCaseOrCombo(caseOrCombo);
+            using var selection = CsiOutputScope.Select(_safe, caseOrCombo);
 
             // eItemTypeElm: ObjectElm=0, Element=1, GroupElm=2, SelectionElm=3
             int itElm = ResolveItemTypeElm(itemType);
@@ -130,6 +129,8 @@ public sealed partial class SafeToolHandlers
             return Ok(new
             {
                 records_evaluated = n,
+                model_display_units = _safe.GetStatus().PresentUnits,
+                requested_case_or_combination = caseOrCombo,
                 max_downward_deflection = Math.Round(maxDownward, 6),
                 governing_downward_point = new { @object = objs[minIdx], element = elms[minIdx], load_case = lcs[minIdx], u3 = minU3 },
                 max_upward_uplift = Math.Round(maxUpwardUplift, 6),
@@ -155,8 +156,7 @@ public sealed partial class SafeToolHandlers
         try
         {
             EnsureConnected();
-            if (!string.IsNullOrWhiteSpace(caseOrCombo))
-                SelectSingleCaseOrCombo(caseOrCombo);
+            using var selection = CsiOutputScope.Select(_safe, caseOrCombo);
 
             int itElm = ResolveItemTypeElm(itemType);
             object?[] args =
@@ -206,7 +206,8 @@ public sealed partial class SafeToolHandlers
                 }
                 : null;
 
-            return Ok(new { total_records = n, returned_records = take, envelope, rows },
+            return Ok(new { total_records = n, returned_records = take, model_display_units = _safe.GetStatus().PresentUnits,
+                requested_case_or_combination = caseOrCombo, envelope, rows },
                 $"Retrieved {take} of {n} shell force records.");
         }
         catch (Exception ex) { return Err(ex.Message); }
@@ -229,8 +230,7 @@ public sealed partial class SafeToolHandlers
             if (allowableTension.HasValue && (!double.IsFinite(allowableTension.Value) || allowableTension.Value < 0))
                 return Err("Pile allowable tension, when supplied, must be finite and nonnegative; zero permits no uplift.");
             EnsureConnected();
-            if (!string.IsNullOrWhiteSpace(caseOrCombo))
-                SelectSingleCaseOrCombo(caseOrCombo);
+            using var selection = CsiOutputScope.Select(_safe, caseOrCombo);
 
             int itElm = ResolveItemTypeElm(itemType);
             object?[] args =
@@ -313,6 +313,8 @@ public sealed partial class SafeToolHandlers
             {
                 total_records = rows.Count,
                 source_records = n,
+                model_display_units = _safe.GetStatus().PresentUnits,
+                requested_case_or_combination = caseOrCombo,
                 excluded_zero_mesh_records = excludedMeshRows,
                 zero_tension_noise_tolerance = meshZeroTolerance,
                 not_checked_records = unassessedRows,
@@ -419,6 +421,7 @@ public sealed partial class SafeToolHandlers
             {
                 table_key = resolvedKey,
                 pressure_column = pressureCol,
+                model_display_units = _safe.GetStatus().PresentUnits,
                 total_records = rows.Count,
                 peak_bearing_pressure = Math.Round(peakBearing, 4),
                 allowable_sbc = allowableSbc,
@@ -495,6 +498,7 @@ public sealed partial class SafeToolHandlers
             {
                 table_key = resolvedKey,
                 ratio_column = ratioCol,
+                ratio_units = "dimensionless",
                 total_locations = rows.Count,
                 max_punching_ratio = Math.Round(maxRatio, 4),
                 limit = maxAllowedRatio,
@@ -776,20 +780,6 @@ public sealed partial class SafeToolHandlers
     // =========================================================================
     //  INTERNAL HELPERS
     // =========================================================================
-
-    private void SelectSingleCaseOrCombo(string name)
-    {
-        CheckRet(_safe.InvokeCom("Results.Setup", "DeselectAllCasesAndCombosForOutput", Array.Empty<object?>()),
-            "Results.Setup.DeselectAllCasesAndCombosForOutput");
-        bool selected = false;
-        try { selected = _safe.SetCaseSelectedForOutput(name, true) == 0; } catch { }
-        if (!selected)
-        {
-            try { selected = _safe.SetComboSelectedForOutput(name, true) == 0; } catch { }
-        }
-        if (!selected)
-            throw new InvalidOperationException($"Could not select load case or combination '{name}' for output.");
-    }
 
     private static bool IsPunchingOutputTable(string key) =>
         key.Contains("Punching", StringComparison.OrdinalIgnoreCase) &&

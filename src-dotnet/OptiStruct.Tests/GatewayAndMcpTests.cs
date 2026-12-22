@@ -58,6 +58,9 @@ public class GatewayAndMcpTests
     public async Task Gateway_Converts_Imperial_Model_Results_To_SI_And_Uses_Verified_eItemTypeElm()
     {
         var mock = new MockCsiComTransport { Units = EtabsUnitSystem.kip_ft_F };
+        mock.Handlers["LoadCases.GetNameList"] = args => { args[0] = 2; args[1] = new[] { "EQX", "DEAD" }; return 0; };
+        mock.Handlers["RespCombo.GetNameList"] = args => { args[0] = 0; args[1] = Array.Empty<string>(); return 0; };
+        mock.Handlers["Results.Setup.GetCaseSelectedForOutput"] = _ => 0;
         mock.Handlers["Results.Setup.DeselectAllCasesAndCombosForOutput"] = _ => 0;
         mock.Handlers["Results.Setup.SetCaseSelectedForOutput"] = _ => 0;
         mock.Handlers["Results.JointDispl"] = args =>

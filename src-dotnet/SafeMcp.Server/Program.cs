@@ -24,6 +24,9 @@ if (wantHelp)
     Console.WriteLine("  (double-click / --install) Launch interactive installer for Claude, Codex, Gemini, Antigravity & Cursor");
     Console.WriteLine("  --install --all          Install binary to %LOCALAPPDATA%\\CSI-SAFE-MCP and register 'csi-safe' in all clients");
     Console.WriteLine("  --install --clients a,b  Register specific clients (claude,claudecode,codex,gemini,antigravity,cursor)");
+    Console.WriteLine("  --write-model-copy PATH    Permit model writes only in a manually opened *.mcp-copy.fdb.");
+    Console.WriteLine("  --plugin-workspace PATH    Allow scaffolding into new folders in a dedicated workspace.");
+    Console.WriteLine("  --trusted-plugin-project PATH  Approve one fully reviewed .csproj for build.");
     Console.WriteLine("  --status                 Show current installation and client registration status");
     Console.WriteLine("  --uninstall [--all]      Remove 'csi-safe' entry from selected client configs (with .bak backups)");
     return 0;
@@ -34,6 +37,14 @@ if (!forceStdio && (hasFlag || (!Console.IsInputRedirected && args.Length == 0))
     return McpClientInstaller.RunInteractiveWizard(args, profile);
 }
 
+McpSafetyPolicy safety;
+try { safety = McpSafetyPolicy.FromArguments(args, safe: true); }
+catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+{
+    Console.Error.WriteLine($"Invalid MCP safety configuration: {ex.Message}");
+    return 2;
+}
+
 var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 Console.InputEncoding = utf8NoBom;
 Console.OutputEncoding = utf8NoBom;
@@ -41,6 +52,6 @@ Console.OutputEncoding = utf8NoBom;
 using var safeAdapter = ComEtabsAdapter.CreateSafe();
 // Best-effort attach to a running CSI SAFE instance (never spawns a surprise window or calls ApplicationExit).
 safeAdapter.AttachToRunning(out _);
-var server = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter));
+var server = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter), safety);
 await server.RunAsync(Console.In, Console.Out);
 return 0;

@@ -11,7 +11,13 @@ public sealed class McpStdioServer
 {
     private readonly EtabsToolHandlers _h;
 
-    public McpStdioServer(EtabsToolHandlers handlers) => _h = handlers;
+    private readonly McpSafetyPolicy _safety;
+
+    public McpStdioServer(EtabsToolHandlers handlers, McpSafetyPolicy? safety = null)
+    {
+        _h = handlers;
+        _safety = safety ?? McpSafetyPolicy.ReadOnly;
+    }
 
     public async Task RunAsync(TextReader input, TextWriter output, CancellationToken ct = default)
     {
@@ -74,7 +80,8 @@ public sealed class McpStdioServer
         string name = p?["name"]?.GetValue<string>() ?? "";
         var a = p?["arguments"] as JsonObject ?? new JsonObject();
 
-        string payload = name switch
+        string? rejection = _safety.AuthorizeLegacy(name, a, _h.GetSessionStatusForSafety);
+        string payload = rejection is not null ? McpSafetyPolicy.ErrorPayload(rejection) : name switch
         {
             // Model Control (7)
             "etabs_connect" => _h.Connect(Bool(a, "attach_to_existing", true), Bool(a, "launch_if_needed", false), OptStr(a, "version"), OptStr(a, "program_path")),

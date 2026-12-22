@@ -14,6 +14,14 @@ if (args.Any(a => a.Equals("--help", StringComparison.OrdinalIgnoreCase) || a.Eq
     return 0;
 }
 
+McpSafetyPolicy safety;
+try { safety = McpSafetyPolicy.FromArguments(args, safe: false); }
+catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+{
+    Console.Error.WriteLine($"Invalid MCP safety configuration: {ex.Message}");
+    return 2;
+}
+
 string auditFile = Path.Combine(
     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
     "OptiStruct.ETABS", "mcp-audit-log.jsonl");
@@ -26,8 +34,8 @@ var registry = new OptiStructToolRegistry(workspace);
 
 // Single shared COM handle & lock across BOTH OptiStruct and legacy etabs_* MCP tools
 using var legacyAdapter = new SharedTransportEtabsAdapter(transport, disposeTransport: false);
-var legacyServer = new McpStdioServer(new EtabsToolHandlers(legacyAdapter));
-var server = new OptiStructMcpServer(registry, legacyServer);
+var legacyServer = new McpStdioServer(new EtabsToolHandlers(legacyAdapter), safety);
+var server = new OptiStructMcpServer(registry, legacyServer, safety, legacyAdapter.GetStatus);
 
 if (args.Any(a => a.Equals("--list-tools", StringComparison.OrdinalIgnoreCase)))
 {

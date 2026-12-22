@@ -24,6 +24,9 @@ if (wantHelp)
 {
     Console.WriteLine($"{profile.ExecutableBaseName} (.NET 8) — {profile.DisplayTitle}");
     Console.WriteLine("  (no args, piped stdin)   Run MCP JSON-RPC 2.0 server over stdio");
+    Console.WriteLine("  --write-model-copy PATH    Permit model writes only in a manually opened *.mcp-copy.edb/.fdb.");
+    Console.WriteLine("  --plugin-workspace PATH    Allow scaffolding into new folders in a dedicated workspace.");
+    Console.WriteLine("  --trusted-plugin-project PATH  Approve one fully reviewed .csproj for build.");
     Console.WriteLine("  --safe                   Run in CSI SAFE (slab & foundation) mode");
     Console.WriteLine("  (double-click / --install) Launch interactive installer for Claude, Codex, Gemini, Antigravity & Cursor");
     Console.WriteLine($"  --install --all          Install binary to %LOCALAPPDATA%\\{profile.InstallFolderName} and register all clients");
@@ -44,6 +47,14 @@ if (!forceStdio && (hasFlag || (!Console.IsInputRedirected && args.Length == 0))
     return McpClientInstaller.RunInteractiveWizard(args, profile);
 }
 
+McpSafetyPolicy safety;
+try { safety = McpSafetyPolicy.FromArguments(args, safe: safeMode); }
+catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+{
+    Console.Error.WriteLine($"Invalid MCP safety configuration: {ex.Message}");
+    return 2;
+}
+
 var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 Console.InputEncoding = utf8NoBom;
 Console.OutputEncoding = utf8NoBom;
@@ -52,7 +63,7 @@ if (safeMode)
 {
     using var safeAdapter = ComEtabsAdapter.CreateSafe();
     safeAdapter.AttachToRunning(out _);
-    var safeServer = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter));
+    var safeServer = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter), safety);
     await safeServer.RunAsync(Console.In, Console.Out);
     return 0;
 }
@@ -61,6 +72,6 @@ using var adapter = new ComEtabsAdapter();
 // Best-effort attach to a running ETABS instance (never spawns a surprise window or exits on close).
 adapter.AttachToRunning(out _);
 var handlers = new EtabsToolHandlers(adapter);
-var server = new McpStdioServer(handlers);
+var server = new McpStdioServer(handlers, safety);
 await server.RunAsync(Console.In, Console.Out);
 return 0;

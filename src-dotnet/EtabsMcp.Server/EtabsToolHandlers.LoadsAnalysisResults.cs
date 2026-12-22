@@ -419,8 +419,7 @@ public sealed partial class EtabsToolHandlers
         try
         {
             EnsureConnected();
-            CheckRet(_etabs.InvokeCom("Results.Setup", "DeselectAllCasesAndCombosForOutput", Array.Empty<object?>()), "Results.Setup.DeselectAll");
-            CheckRet(_etabs.SetCaseSelectedForOutput(modalCase, true), $"SetCaseSelectedForOutput({modalCase})");
+            using var selection = CsiOutputScope.Select(_etabs, modalCase, requireCase: true);
 
             object?[] args =
             {
@@ -459,6 +458,10 @@ public sealed partial class EtabsToolHandlers
 
             return Ok(new
             {
+                output_case = modalCase,
+                period_units = "s",
+                frequency_units = "Hz",
+                mass_ratios_units = "dimensionless",
                 modes,
                 is1893_90pct_check = new { cum_UX = cumUx, cum_UY = cumUy, pass = pass90, clause = "IS 1893:2016 Cl. 7.7.5a" }
             }, $"Retrieved {n} modes from case '{modalCase}'.");
@@ -498,13 +501,14 @@ public sealed partial class EtabsToolHandlers
         try
         {
             EnsureConnected();
-            if (!string.IsNullOrWhiteSpace(caseOrCombo))
+            using var selection = CsiOutputScope.Select(_etabs, caseOrCombo);
+            var result = System.Text.Json.Nodes.JsonNode.Parse(GetTableData("Story Forces", "All")) as System.Text.Json.Nodes.JsonObject;
+            if (result?["data"] is System.Text.Json.Nodes.JsonObject data)
             {
-                CheckRet(_etabs.InvokeCom("Results.Setup", "DeselectAllCasesAndCombosForOutput", Array.Empty<object?>()), "Results.Setup.DeselectAll");
-                try { _etabs.SetCaseSelectedForOutput(caseOrCombo, true); } catch { }
-                try { _etabs.SetComboSelectedForOutput(caseOrCombo, true); } catch { }
+                data["model_display_units"] = _etabs.GetStatus().PresentUnits;
+                data["requested_case_or_combination"] = caseOrCombo;
             }
-            return GetTableData("Story Forces", "All");
+            return result?.ToJsonString() ?? Err("Could not decode the Story Forces table response.");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }

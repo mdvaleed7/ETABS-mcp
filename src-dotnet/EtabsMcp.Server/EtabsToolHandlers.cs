@@ -14,6 +14,7 @@ public sealed partial class EtabsToolHandlers
     public static readonly IReadOnlyDictionary<string, double[]> AreaPresets = EtabsConstants.AreaPresets;
 
     private readonly IEtabsAdapter _etabs;
+    internal EtabsStatus GetSessionStatusForSafety() => _etabs.GetStatus();
     private readonly CsiPluginBuilderTools _pluginBuilder;
 
     public EtabsToolHandlers(IEtabsAdapter etabs)

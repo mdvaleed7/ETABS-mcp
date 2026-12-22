@@ -12,7 +12,13 @@ public sealed class SafeMcpStdioServer
 {
     private readonly SafeToolHandlers _h;
 
-    public SafeMcpStdioServer(SafeToolHandlers handlers) => _h = handlers;
+    private readonly McpSafetyPolicy _safety;
+
+    public SafeMcpStdioServer(SafeToolHandlers handlers, McpSafetyPolicy? safety = null)
+    {
+        _h = handlers;
+        _safety = safety ?? McpSafetyPolicy.ReadOnly;
+    }
 
     public async Task RunAsync(TextReader input, TextWriter output, CancellationToken ct = default)
     {
@@ -75,7 +81,8 @@ public sealed class SafeMcpStdioServer
         string name = p?["name"]?.GetValue<string>() ?? "";
         var a = p?["arguments"] as JsonObject ?? new JsonObject();
 
-        string payload = name switch
+        string? rejection = _safety.AuthorizeLegacy(name, a, _h.GetSessionStatusForSafety);
+        string payload = rejection is not null ? McpSafetyPolicy.ErrorPayload(rejection) : name switch
         {
             // Session & Model Control (7)
             "safe_connect" => _h.Connect(Bool(a, "attach_to_existing", true), Bool(a, "launch_if_needed", false), OptStr(a, "version"), OptStr(a, "program_path")),

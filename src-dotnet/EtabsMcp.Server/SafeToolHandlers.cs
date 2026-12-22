@@ -11,6 +11,7 @@ namespace EtabsMcp.Server;
 public sealed partial class SafeToolHandlers
 {
     private readonly IEtabsAdapter _safe;
+    internal EtabsStatus GetSessionStatusForSafety() => _safe.GetStatus();
     private readonly CsiPluginBuilderTools _pluginBuilder;
 
     public SafeToolHandlers(IEtabsAdapter safeAdapter)
