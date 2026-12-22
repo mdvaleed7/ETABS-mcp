@@ -9,7 +9,7 @@
                  ExtendsContentIntoTitleBar="True"
                  WindowBackdropType="Mica">
 
-    <Grid>
+    <Grid Background="{DynamicResource DashboardBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -23,7 +23,7 @@
                      ShowMaximize="True" ShowMinimize="True" ShowClose="True">
             <ui:TitleBar.TrailingContent>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                    <ComboBox ItemsSource="{Binding Jurisdictions}" SelectedItem="{Binding SelectedJurisdiction}" Width="140" Margin="0,0,10,0" ToolTip="Active design jurisdiction" AutomationProperties.Name="Design jurisdiction" />
+                    <ComboBox ItemsSource="{Binding Jurisdictions}" SelectedItem="{Binding SelectedJurisdiction}" Width="140" Margin="0,0,10,0" ToolTip="Active design jurisdiction" AutomationProperties.Name="Design jurisdiction"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
                     <ui:ToggleSwitch x:Name="ThemeToggle" AutomationProperties.Name="Dark theme" IsChecked="True" OnContent="Dark" OffContent="Light" Checked="OnThemeToggled" Unchecked="OnThemeToggled" VerticalAlignment="Center" />
                 </StackPanel>
             </ui:TitleBar.TrailingContent>
@@ -36,59 +36,59 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <WrapPanel Grid.Row="1" AutomationProperties.Name="Current ETABS model summary">
-                <ui:Card Width="154" Margin="0,0,6,6" Padding="8">
+                <ui:Card Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="ETABS CONNECTION" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="ETABS CONNECTION" FontSize="10" Appearance="Secondary" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
                         <ui:TextBlock Text="{Binding ConnectionStatus}" FontTypography="BodyStrong" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                        <ui:TextBlock Text="{Binding EtabsVersion, StringFormat=Ver: {0}}" FontSize="11" Appearance="Secondary" />
+                        <ui:TextBlock Text="{Binding EtabsVersion, StringFormat=Ver: {0}}" FontSize="11" Appearance="Secondary"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </ui:Card>
-                <ui:Card Width="154" Margin="0,0,6,6" Padding="8">
+                <ui:Card Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="ACTIVE MODEL" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="ACTIVE MODEL" FontSize="10" Appearance="Secondary" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
                         <ui:TextBlock Text="{Binding ActiveModelName}" FontTypography="BodyStrong" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                        <ui:TextBlock Text="{Binding ActiveModelPath}" ToolTip="{Binding ActiveModelPath}" FontSize="10" Appearance="Secondary" TextTrimming="CharacterEllipsis" />
+                        <ui:TextBlock Text="{Binding ActiveModelPath}" ToolTip="{Binding ActiveModelPath}" FontSize="10" Appearance="Secondary" TextTrimming="CharacterEllipsis"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </ui:Card>
-                <ui:Card Width="154" Margin="0,0,6,6" Padding="8">
+                <ui:Card Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="MODEL UNITS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="MODEL UNITS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
                         <ui:TextBlock Text="{Binding PresentUnits}" FontTypography="BodyStrong" Margin="0,2,0,0" />
-                        <ui:TextBlock Text="Internal math: SI" FontSize="11" Appearance="Secondary" />
+                        <ui:TextBlock Text="Internal math: SI" FontSize="11" Appearance="Secondary"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </ui:Card>
-                <ui:Card Width="154" Margin="0,0,6,6" Padding="8">
+                <ui:Card Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="INVENTORY" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="INVENTORY" FontSize="10" Appearance="Secondary" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
                         <ui:TextBlock FontTypography="BodyStrong" Margin="0,2,0,0">
                             <Run Text="{Binding StoryCount}" /><Run Text=" St • " /><Run Text="{Binding GridCount}" /><Run Text=" Gr" />
                         </ui:TextBlock>
-                        <ui:TextBlock FontSize="11" Appearance="Secondary">
+                        <ui:TextBlock FontSize="11" Appearance="Secondary" Foreground="{DynamicResource DashboardTextBrush}">
                             <Run Text="{Binding JointCount}" /><Run Text=" J • " /><Run Text="{Binding FrameCount}" /><Run Text=" F • " /><Run Text="{Binding AreaCount}" /><Run Text=" A" />
                         </ui:TextBlock>
                     </StackPanel>
                 </ui:Card>
-                <ui:Card Width="154" Margin="0,0,6,6" Padding="8">
+                <ui:Card Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="ANALYSIS STATUS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="ANALYSIS STATUS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
                         <ui:TextBlock Text="{Binding AnalysisStatusSummary}" FontTypography="BodyStrong" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                        <ui:TextBlock Text="Read-only inspection" FontSize="11" Appearance="Secondary" />
+                        <ui:TextBlock Text="Read-only inspection" FontSize="11" Appearance="Secondary"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </ui:Card>
-                <ui:Card Width="154" Margin="0,0,6,6" Padding="8">
+                <ui:Card Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="VALIDATION STATUS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold" />
+                        <ui:TextBlock Text="VALIDATION STATUS" FontSize="10" Appearance="Secondary" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
                         <ui:TextBlock Text="{Binding ValidationStatusSummary}" FontTypography="BodyStrong" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
-                        <ui:TextBlock Text="Model QA Gate" FontSize="11" Appearance="Secondary" />
+                        <ui:TextBlock Text="Model QA Gate" FontSize="11" Appearance="Secondary"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </ui:Card>
             </WrapPanel>
 
             <WrapPanel Grid.Row="0" Margin="0,0,0,6" AutomationProperties.Name="Model connection actions">
-                <ui:Button Content="Connect" AutomationProperties.Name="Connect to ETABS" Appearance="Primary" Command="{Binding ConnectCommand}" Margin="0,0,6,0" />
-                <ui:Button Content="Refresh" AutomationProperties.Name="Refresh model snapshot" Command="{Binding RefreshModelCommand}" Margin="0,0,6,0" />
-                <ui:Button Content="Run QA" AutomationProperties.Name="Run model QA" Command="{Binding RunModelQaCommand}" Margin="0,0,6,0" />
-                <ui:Button Content="Detach" AutomationProperties.Name="Detach from ETABS" Command="{Binding DisconnectCommand}" />
+                <ui:Button Content="Connect" AutomationProperties.Name="Connect to ETABS" Appearance="Primary" Command="{Binding ConnectCommand}" Margin="0,0,6,0"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                <ui:Button Content="Refresh" AutomationProperties.Name="Refresh model snapshot" Command="{Binding RefreshModelCommand}" Margin="0,0,6,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                <ui:Button Content="Run QA" AutomationProperties.Name="Run model QA" Command="{Binding RunModelQaCommand}" Margin="0,0,6,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                <ui:Button Content="Detach" AutomationProperties.Name="Detach from ETABS" Command="{Binding DisconnectCommand}"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
             </WrapPanel>
         </Grid>
 
@@ -101,15 +101,15 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left Sidebar: All 15 Navigation Modules -->
-            <ui:Card Grid.Column="0" Padding="6">
+            <ui:Card Grid.Column="0" Padding="6" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                 <DockPanel>
-                    <ui:TextBlock DockPanel.Dock="Top" Text="ENGINEERING MODULES" FontSize="11" FontWeight="SemiBold" Appearance="Secondary" Margin="8,4,8,8" />
+                    <ui:TextBlock DockPanel.Dock="Top" Text="ENGINEERING MODULES" FontSize="11" FontWeight="SemiBold" Appearance="Secondary" Margin="8,4,8,8"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     <ListBox AutomationProperties.Name="Engineering modules" ScrollViewer.VerticalScrollBarVisibility="Auto" ItemsSource="{Binding Modules}" SelectedItem="{Binding SelectedModule}" BorderThickness="0" Background="Transparent">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="4,3">
                                     <ui:TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" />
-                                    <ui:TextBlock Text="{Binding Subtitle}" FontSize="11" Appearance="Secondary" TextTrimming="CharacterEllipsis" />
+                                    <ui:TextBlock Text="{Binding Subtitle}" FontSize="11" Appearance="Secondary" TextTrimming="CharacterEllipsis"  Foreground="{DynamicResource DashboardTextBrush}"/>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -141,7 +141,7 @@
                 <TabItem Header="Model QA">
                     <DockPanel Margin="8">
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                            <ui:Button Content="Run Structural Model QA Audit" Appearance="Primary" Command="{Binding RunModelQaCommand}" />
+                            <ui:Button Content="Run Structural Model QA Audit" Appearance="Primary" Command="{Binding RunModelQaCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                         </WrapPanel>
                         <ui:DataGrid ItemsSource="{Binding QaChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
@@ -173,13 +173,13 @@
                 <!-- 3: Load Patterns -->
                 <TabItem Header="Load Patterns">
                     <DockPanel Margin="8">
-                        <ui:Card DockPanel.Dock="Top" Padding="10" Margin="0,0,0,10">
+                        <ui:Card DockPanel.Dock="Top" Padding="10" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                             <WrapPanel Orientation="Horizontal">
-                                <ui:TextBox Text="{Binding NewPatternName}" AutomationProperties.Name="Load pattern name" PlaceholderText="Pattern Name" Width="140" Margin="0,0,8,0" />
-                                <ui:TextBox Text="{Binding NewPatternType}" AutomationProperties.Name="Load pattern type" PlaceholderText="Type (SuperDead/Live)" Width="140" Margin="0,0,8,0" />
-                                <ui:TextBox Text="{Binding NewPatternSelfWeight}" AutomationProperties.Name="Self-weight multiplier" PlaceholderText="SW Mult" Width="80" Margin="0,0,8,0" />
+                                <ui:TextBox Text="{Binding NewPatternName}" AutomationProperties.Name="Load pattern name" PlaceholderText="Pattern Name" Width="140" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding NewPatternType}" AutomationProperties.Name="Load pattern type" PlaceholderText="Type (SuperDead/Live)" Width="140" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding NewPatternSelfWeight}" AutomationProperties.Name="Self-weight multiplier" PlaceholderText="SW Mult" Width="80" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
                                 <ui:ToggleSwitch AutomationProperties.Name="Dry run without changing the model" IsEnabled="{Binding CanEnableLiveWrites}" IsChecked="{Binding DryRunWrites}" OnContent="Dry-Run Preview" OffContent="Live Write" Margin="0,0,10,0" />
-                                <ui:Button Content="Create Pattern" Appearance="Primary" Command="{Binding CreateLoadPatternCommand}" />
+                                <ui:Button Content="Create Pattern" Appearance="Primary" Command="{Binding CreateLoadPatternCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                             </WrapPanel>
                         </ui:Card>
                         <ui:DataGrid ItemsSource="{Binding LoadPatterns}" AutoGenerateColumns="True" IsReadOnly="True" />
@@ -207,16 +207,16 @@
                 <!-- 5: Load Assignments -->
                 <TabItem Header="Load Assignments">
                     <DockPanel Margin="8">
-                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
+                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                             <WrapPanel Orientation="Horizontal">
-                                <ui:TextBox Text="{Binding AssignTargetArea}" AutomationProperties.Name="Area or group name" PlaceholderText="Area/Group Name" Width="150" Margin="0,0,8,0" />
-                                <ui:TextBox Text="{Binding AssignPatternName}" AutomationProperties.Name="Assignment load pattern" PlaceholderText="Load Pattern" Width="130" Margin="0,0,8,0" />
-                                <ui:TextBox Text="{Binding AssignAreaValueKpa}" AutomationProperties.Name="Uniform area load in kilopascals" PlaceholderText="Value (kN/m²)" Width="110" Margin="0,0,8,0" />
+                                <ui:TextBox Text="{Binding AssignTargetArea}" AutomationProperties.Name="Area or group name" PlaceholderText="Area/Group Name" Width="150" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding AssignPatternName}" AutomationProperties.Name="Assignment load pattern" PlaceholderText="Load Pattern" Width="130" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding AssignAreaValueKpa}" AutomationProperties.Name="Uniform area load in kilopascals" PlaceholderText="Value (kN/m²)" Width="110" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
                                 <ui:ToggleSwitch AutomationProperties.Name="Dry run without changing the model" IsEnabled="{Binding CanEnableLiveWrites}" IsChecked="{Binding DryRunWrites}" OnContent="Dry-Run" OffContent="Apply" Margin="0,0,10,0" />
-                                <ui:Button Content="Assign Uniform Area Load" Appearance="Primary" Command="{Binding AssignAreaLoadCommand}" />
+                                <ui:Button Content="Assign Uniform Area Load" Appearance="Primary" Command="{Binding AssignAreaLoadCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                             </WrapPanel>
                         </ui:Card>
-                        <ui:TextBox Text="{Binding ActiveReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" />
+                        <ui:TextBox Text="{Binding ActiveReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" VerticalScrollBarVisibility="Auto"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
                     </DockPanel>
                 </TabItem>
 
@@ -224,8 +224,8 @@
                 <TabItem Header="Seismic">
                     <DockPanel Margin="8">
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                            <ui:Button Content="Extract ETABS Modal &amp; Drifts" Command="{Binding ExtractResultsCommand}" Margin="0,0,8,0" />
-                            <ui:Button Content="Run Multi-Code Seismic Audit" Appearance="Primary" Command="{Binding RunSeismicCheckCommand}" />
+                            <ui:Button Content="Extract ETABS Modal &amp; Drifts" Command="{Binding ExtractResultsCommand}" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                            <ui:Button Content="Run Multi-Code Seismic Audit" Appearance="Primary" Command="{Binding RunSeismicCheckCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                         </WrapPanel>
                         <ui:DataGrid ItemsSource="{Binding SeismicChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
@@ -234,7 +234,7 @@
                 <!-- 7: Modal Analysis -->
                 <TabItem Header="Modal">
                     <DockPanel Margin="8">
-                        <ui:Button DockPanel.Dock="Top" Content="Refresh Modal Participating Mass Ratios" Appearance="Primary" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                        <ui:Button DockPanel.Dock="Top" Content="Refresh Modal Participating Mass Ratios" Appearance="Primary" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                         <ui:DataGrid ItemsSource="{Binding ModalModes}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
                 </TabItem>
@@ -242,15 +242,15 @@
                 <!-- 8: Response Spectrum -->
                 <TabItem Header="Response Spectrum">
                     <StackPanel Margin="12">
-                        <ui:Card Padding="14">
+                        <ui:Card Padding="14" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                             <StackPanel>
                                 <ui:TextBlock Text="IS 1893 (Part 1):2016 Response Spectrum Scale Factor Calculator" FontTypography="BodyStrong" Margin="0,0,0,8" />
                                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                    <ui:TextBox Text="{Binding RsaZone}" PlaceholderText="Zone (II-V)" Width="90" Margin="0,0,8,0" />
-                                    <ui:TextBox Text="{Binding RsaImportance}" PlaceholderText="I" Width="80" Margin="0,0,8,0" />
-                                    <ui:TextBox Text="{Binding RsaR}" PlaceholderText="R" Width="80" Margin="0,0,8,0" />
-                                    <ui:TextBox Text="{Binding RsaDampingPct}" PlaceholderText="Damping %" Width="90" Margin="0,0,10,0" />
-                                    <ui:Button Content="Compute RSA Scale Factor" Appearance="Primary" Command="{Binding ComputeRsaCommand}" />
+                                    <ui:TextBox Text="{Binding RsaZone}" PlaceholderText="Zone (II-V)" Width="90" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                    <ui:TextBox Text="{Binding RsaImportance}" PlaceholderText="I" Width="80" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                    <ui:TextBox Text="{Binding RsaR}" PlaceholderText="R" Width="80" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                    <ui:TextBox Text="{Binding RsaDampingPct}" PlaceholderText="Damping %" Width="90" Margin="0,0,10,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                    <ui:Button Content="Compute RSA Scale Factor" Appearance="Primary" Command="{Binding ComputeRsaCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                                 </WrapPanel>
                                 <ui:TextBlock Text="{Binding RsaOutput}" FontFamily="Consolas" TextWrapping="Wrap" />
                             </StackPanel>
@@ -266,7 +266,7 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <ui:Button Grid.Row="0" Content="Extract Story Drifts &amp; Base Reactions (SI)" Appearance="Primary" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8" />
+                        <ui:Button Grid.Row="0" Content="Extract Story Drifts &amp; Base Reactions (SI)" Appearance="Primary" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                         <ui:DataGrid Grid.Row="1" ItemsSource="{Binding StoryDrifts}" AutoGenerateColumns="True" IsReadOnly="True" Margin="0,0,0,8" />
                         <ui:DataGrid Grid.Row="2" ItemsSource="{Binding BaseReactions}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </Grid>
@@ -275,18 +275,18 @@
                 <!-- 10: RCC Design -->
                 <TabItem Header="RCC Design">
                     <DockPanel Margin="8">
-                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
+                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                             <WrapPanel>
-                                <ui:TextBox Text="{Binding RccB}" PlaceholderText="b (mm)" Width="80" Margin="0,0,6,6" ToolTip="Beam width b (mm)" />
-                                <ui:TextBox Text="{Binding RccD}" PlaceholderText="D (mm)" Width="80" Margin="0,0,6,6" ToolTip="Overall depth D (mm)" />
-                                <ui:TextBox Text="{Binding RccCover}" PlaceholderText="cov (mm)" Width="80" Margin="0,0,6,6" ToolTip="Effective cover (mm)" />
-                                <ui:TextBox Text="{Binding RccSpan}" PlaceholderText="L (m)" Width="75" Margin="0,0,6,6" ToolTip="Span (m)" />
-                                <ui:TextBox Text="{Binding RccFck}" PlaceholderText="fck (MPa)" Width="80" Margin="0,0,6,6" ToolTip="fck or f'c (MPa)" />
-                                <ui:TextBox Text="{Binding RccFy}" PlaceholderText="fy (MPa)" Width="80" Margin="0,0,6,6" ToolTip="Steel fy (MPa)" />
-                                <ui:TextBox Text="{Binding RccMu}" PlaceholderText="Mu (kN·m)" Width="90" Margin="0,0,6,6" ToolTip="Factored Mu (kN·m)" />
-                                <ui:TextBox Text="{Binding RccVu}" PlaceholderText="Vu (kN)" Width="85" Margin="0,0,8,6" ToolTip="Factored Vu (kN)" />
-                                <ComboBox ItemsSource="{Binding BeamSupports}" SelectedItem="{Binding RccSupport}" Width="145" Margin="0,0,10,6" ToolTip="Beam Support Condition" />
-                                <ui:Button Content="Run RCC Beam Check" Appearance="Primary" Command="{Binding RunRccBeamCommand}" Margin="0,0,0,6" />
+                                <ui:TextBox Text="{Binding RccB}" PlaceholderText="b (mm)" Width="80" Margin="0,0,6,6" ToolTip="Beam width b (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding RccD}" PlaceholderText="D (mm)" Width="80" Margin="0,0,6,6" ToolTip="Overall depth D (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding RccCover}" PlaceholderText="cov (mm)" Width="80" Margin="0,0,6,6" ToolTip="Effective cover (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding RccSpan}" PlaceholderText="L (m)" Width="75" Margin="0,0,6,6" ToolTip="Span (m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding RccFck}" PlaceholderText="fck (MPa)" Width="80" Margin="0,0,6,6" ToolTip="fck or f'c (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding RccFy}" PlaceholderText="fy (MPa)" Width="80" Margin="0,0,6,6" ToolTip="Steel fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding RccMu}" PlaceholderText="Mu (kN·m)" Width="90" Margin="0,0,6,6" ToolTip="Factored Mu (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding RccVu}" PlaceholderText="Vu (kN)" Width="85" Margin="0,0,8,6" ToolTip="Factored Vu (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ComboBox ItemsSource="{Binding BeamSupports}" SelectedItem="{Binding RccSupport}" Width="145" Margin="0,0,10,6" ToolTip="Beam Support Condition"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:Button Content="Run RCC Beam Check" Appearance="Primary" Command="{Binding RunRccBeamCommand}" Margin="0,0,0,6"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                             </WrapPanel>
                         </ui:Card>
                         <ui:DataGrid ItemsSource="{Binding RccChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
@@ -296,22 +296,22 @@
                 <!-- 11: Steel Design -->
                 <TabItem Header="Steel Design">
                     <DockPanel Margin="8">
-                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
+                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                             <WrapPanel>
-                                <ui:TextBox Text="{Binding SteelD}" PlaceholderText="D (mm)" Width="80" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelBf}" PlaceholderText="bf (mm)" Width="80" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelTf}" PlaceholderText="tf (mm)" Width="70" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelTw}" PlaceholderText="tw (mm)" Width="70" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelKlx}" PlaceholderText="KLx (m)" Width="75" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelKly}" PlaceholderText="KLy (m)" Width="75" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding SteelFy}" PlaceholderText="Fy (MPa)" Width="75" Margin="0,0,6,6" ToolTip="Yield strength Fy (MPa)" />
-                                <ui:TextBox Text="{Binding SteelE}" PlaceholderText="E (MPa)" Width="85" Margin="0,0,6,6" ToolTip="Elastic modulus E (MPa)" />
-                                <ui:TextBox Text="{Binding SteelT}" PlaceholderText="T (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored tension (kN)" />
-                                <ui:TextBox Text="{Binding SteelP}" PlaceholderText="P (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored compression (kN)" />
-                                <ui:TextBox Text="{Binding SteelV}" PlaceholderText="V (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored shear (kN)" />
-                                <ui:TextBox Text="{Binding SteelMx}" PlaceholderText="Mx (kN·m)" Width="80" Margin="0,0,6,6" ToolTip="Major axis moment Mx (kN·m)" />
-                                <ui:TextBox Text="{Binding SteelMy}" PlaceholderText="My (kN·m)" Width="80" Margin="0,0,10,6" ToolTip="Minor axis moment My (kN·m)" />
-                                <ui:Button Content="Run Steel I-Section Check" Appearance="Primary" Command="{Binding RunSteelCheckCommand}" Margin="0,0,0,6" />
+                                <ui:TextBox Text="{Binding SteelD}" PlaceholderText="D (mm)" Width="80" Margin="0,0,6,6"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelBf}" PlaceholderText="bf (mm)" Width="80" Margin="0,0,6,6"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelTf}" PlaceholderText="tf (mm)" Width="70" Margin="0,0,6,6"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelTw}" PlaceholderText="tw (mm)" Width="70" Margin="0,0,6,6"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelKlx}" PlaceholderText="KLx (m)" Width="75" Margin="0,0,6,6"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelKly}" PlaceholderText="KLy (m)" Width="75" Margin="0,0,6,6"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelFy}" PlaceholderText="Fy (MPa)" Width="75" Margin="0,0,6,6" ToolTip="Yield strength Fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelE}" PlaceholderText="E (MPa)" Width="85" Margin="0,0,6,6" ToolTip="Elastic modulus E (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelT}" PlaceholderText="T (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored tension (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelP}" PlaceholderText="P (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored compression (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelV}" PlaceholderText="V (kN)" Width="70" Margin="0,0,6,6" ToolTip="Factored shear (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelMx}" PlaceholderText="Mx (kN·m)" Width="80" Margin="0,0,6,6" ToolTip="Major axis moment Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding SteelMy}" PlaceholderText="My (kN·m)" Width="80" Margin="0,0,10,6" ToolTip="Minor axis moment My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:Button Content="Run Steel I-Section Check" Appearance="Primary" Command="{Binding RunSteelCheckCommand}" Margin="0,0,0,6"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                             </WrapPanel>
                         </ui:Card>
                         <ui:DataGrid ItemsSource="{Binding SteelChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
@@ -321,24 +321,24 @@
                 <!-- 12: Foundation Design -->
                 <TabItem Header="Foundation Design">
                     <DockPanel Margin="8">
-                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10">
+                        <ui:Card DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                             <WrapPanel>
-                                <ui:TextBox Text="{Binding FndL}" PlaceholderText="L (m)" Width="75" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding FndB}" PlaceholderText="B (m)" Width="75" Margin="0,0,6,6" />
-                                <ui:TextBox Text="{Binding FndH}" PlaceholderText="H (mm)" Width="72" Margin="0,0,6,6" ToolTip="Footing thickness H (mm)" />
-                                <ui:TextBox Text="{Binding FndCover}" PlaceholderText="cov (mm)" Width="72" Margin="0,0,6,6" ToolTip="Effective cover (mm)" />
-                                <ui:TextBox Text="{Binding FndCol}" PlaceholderText="Col (m)" Width="68" Margin="0,0,6,6" ToolTip="Square column dimension (m)" />
-                                <ui:TextBox Text="{Binding FndFck}" PlaceholderText="fck (MPa)" Width="72" Margin="0,0,6,6" ToolTip="Concrete strength fck/f'c (MPa)" />
-                                <ui:TextBox Text="{Binding FndFy}" PlaceholderText="fy (MPa)" Width="72" Margin="0,0,6,6" ToolTip="Rebar fy (MPa)" />
-                                <ui:TextBox Text="{Binding FndSbc}" PlaceholderText="SBC (kPa)" Width="80" Margin="0,0,6,6" ToolTip="Allowable net bearing (kPa)" />
-                                <ui:TextBox Text="{Binding FndPserv}" PlaceholderText="P_s (kN)" Width="78" Margin="0,0,6,6" ToolTip="Service axial load (kN)" />
-                                <ui:TextBox Text="{Binding FndMxServ}" PlaceholderText="Mx_s" Width="64" Margin="0,0,6,6" ToolTip="Service Mx (kN·m)" />
-                                <ui:TextBox Text="{Binding FndMyServ}" PlaceholderText="My_s" Width="64" Margin="0,0,6,6" ToolTip="Service My (kN·m)" />
-                                <ui:TextBox Text="{Binding FndPult}" PlaceholderText="P_u (kN)" Width="78" Margin="0,0,6,6" ToolTip="Factored axial load (kN)" />
-                                <ui:TextBox Text="{Binding FndMxUlt}" PlaceholderText="Mx_u" Width="64" Margin="0,0,6,6" ToolTip="Factored Mx (kN·m)" />
-                                <ui:TextBox Text="{Binding FndMyUlt}" PlaceholderText="My_u" Width="64" Margin="0,0,6,6" ToolTip="Factored My (kN·m)" />
-                                <ui:TextBox Text="{Binding FndKs}" PlaceholderText="ks (kN/m³)" Width="86" Margin="0,0,10,6" ToolTip="Subgrade modulus ks (optional)" />
-                                <ui:Button Content="Run Footing Check" Appearance="Primary" Command="{Binding RunFootingCheckCommand}" Margin="0,0,0,6" />
+                                <ui:TextBox Text="{Binding FndL}" PlaceholderText="L (m)" Width="75" Margin="0,0,6,6"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndB}" PlaceholderText="B (m)" Width="75" Margin="0,0,6,6"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndH}" PlaceholderText="H (mm)" Width="72" Margin="0,0,6,6" ToolTip="Footing thickness H (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndCover}" PlaceholderText="cov (mm)" Width="72" Margin="0,0,6,6" ToolTip="Effective cover (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndCol}" PlaceholderText="Col (m)" Width="68" Margin="0,0,6,6" ToolTip="Square column dimension (m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndFck}" PlaceholderText="fck (MPa)" Width="72" Margin="0,0,6,6" ToolTip="Concrete strength fck/f'c (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndFy}" PlaceholderText="fy (MPa)" Width="72" Margin="0,0,6,6" ToolTip="Rebar fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndSbc}" PlaceholderText="SBC (kPa)" Width="80" Margin="0,0,6,6" ToolTip="Allowable net bearing (kPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndPserv}" PlaceholderText="P_s (kN)" Width="78" Margin="0,0,6,6" ToolTip="Service axial load (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndMxServ}" PlaceholderText="Mx_s" Width="64" Margin="0,0,6,6" ToolTip="Service Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndMyServ}" PlaceholderText="My_s" Width="64" Margin="0,0,6,6" ToolTip="Service My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndPult}" PlaceholderText="P_u (kN)" Width="78" Margin="0,0,6,6" ToolTip="Factored axial load (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndMxUlt}" PlaceholderText="Mx_u" Width="64" Margin="0,0,6,6" ToolTip="Factored Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndMyUlt}" PlaceholderText="My_u" Width="64" Margin="0,0,6,6" ToolTip="Factored My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding FndKs}" PlaceholderText="ks (kN/m³)" Width="86" Margin="0,0,10,6" ToolTip="Subgrade modulus ks (optional)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:Button Content="Run Footing Check" Appearance="Primary" Command="{Binding RunFootingCheckCommand}" Margin="0,0,0,6"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                             </WrapPanel>
                         </ui:Card>
                         <ui:DataGrid ItemsSource="{Binding FoundationChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
@@ -354,12 +354,12 @@
                         </Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" Margin="0,0,0,8">
                             <ui:TextBlock DockPanel.Dock="Top" Text="Latest Engineering Calculation Report (Markdown)" FontTypography="BodyStrong" Margin="0,0,0,4" />
-                            <ui:TextBox Text="{Binding ActiveReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                            <ui:TextBox Text="{Binding ActiveReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
                         </DockPanel>
                         <DockPanel Grid.Row="1">
                             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
                                 <ui:TextBlock Text="Operation Audit Trail" FontTypography="BodyStrong" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <ui:Button Content="Refresh Audit Log" Command="{Binding RefreshAuditCommand}" />
+                                <ui:Button Content="Refresh Audit Log" Command="{Binding RefreshAuditCommand}"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
                             </StackPanel>
                             <ui:DataGrid ItemsSource="{Binding AuditEntries}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
@@ -369,11 +369,11 @@
                 <!-- 14: MCP Status & Configuration -->
                 <TabItem Header="MCP Config">
                     <StackPanel Margin="12">
-                        <ui:Card Padding="14">
+                        <ui:Card Padding="14" Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}">
                             <StackPanel>
                                 <ui:TextBlock Text="OptiStruct ETABS MCP Server (Standalone — Zero WPF Dependency)" FontTypography="Subtitle" Margin="0,0,0,8" />
-                                <ui:TextBlock Text="The MCP server (optistruct-etabs-mcp.exe) runs completely independently of this WPF dashboard, sharing OptiStruct.Core, OptiStruct.Application, OptiStruct.Engineering, and OptiStruct.Etabs. All modifying tools support dry_run previews and write to the unified audit log." TextWrapping="Wrap" Appearance="Secondary" Margin="0,0,0,12" />
-                                <ui:TextBox Text="{Binding McpConfigSnippet, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="12" Height="160" />
+                                <ui:TextBlock Text="The MCP server (optistruct-etabs-mcp.exe) runs completely independently of this WPF dashboard, sharing OptiStruct.Core, OptiStruct.Application, OptiStruct.Engineering, and OptiStruct.Etabs. All modifying tools support dry_run previews and write to the unified audit log." TextWrapping="Wrap" Appearance="Secondary" Margin="0,0,0,12"  Foreground="{DynamicResource DashboardTextBrush}"/>
+                                <ui:TextBox Text="{Binding McpConfigSnippet, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="12" Height="160"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
                             </StackPanel>
                         </ui:Card>
                     </StackPanel>
@@ -384,7 +384,7 @@
         <!-- Status Footer -->
         <Border Grid.Row="3" Padding="14,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
             <DockPanel>
-                <ui:TextBlock DockPanel.Dock="Bottom" Text="Preliminary engineering checks only • Verify model, assumptions and results independently." Appearance="Secondary" FontSize="11" TextWrapping="Wrap" />
+                <ui:TextBlock DockPanel.Dock="Bottom" Text="Preliminary engineering checks only • Verify model, assumptions and results independently." Appearance="Secondary" FontSize="11" TextWrapping="Wrap"  Foreground="{DynamicResource DashboardTextBrush}"/>
                 <ui:TextBlock AutomationProperties.Name="Operation status" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusMessage}" FontSize="12" TextWrapping="Wrap" />
             </DockPanel>
         </Border>

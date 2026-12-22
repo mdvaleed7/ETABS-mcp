@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
 using Wpf.Ui.Markup;
@@ -20,10 +21,21 @@ public static class FluentThemeInjector
         if (root is FluentWindow fw)
             fw.WindowBackdropType = WindowBackdropType.Mica;
 
-        if (System.Windows.Application.Current is not null)
-        {
-            try { ApplicationThemeManager.Apply(theme); }
-            catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"[OptiStruct] ApplicationThemeManager.Apply({theme}) skipped: {ex.Message}"); }
-        }
+        // Set only this window's palette; never recolor the CSI host application.
+        bool dark = theme == ApplicationTheme.Dark;
+        bool highContrast = SystemParameters.HighContrast;
+        root.Resources["DashboardBackgroundBrush"] = highContrast ? SystemColors.WindowBrush : CreateBrush(dark ? "#171A20" : "#F5F7FA");
+        root.Resources["DashboardSurfaceBrush"] = highContrast ? SystemColors.ControlBrush : CreateBrush(dark ? "#252A34" : "#FFFFFF");
+        root.Resources["DashboardTextBrush"] = highContrast ? SystemColors.WindowTextBrush : CreateBrush(dark ? "#F5F7FA" : "#1A2433");
+        root.Resources["DashboardBorderBrush"] = highContrast ? SystemColors.WindowTextBrush : CreateBrush(dark ? "#8492A6" : "#5D6B7C");
+        root.Resources["DashboardPrimaryBrush"] = highContrast ? SystemColors.ControlBrush : CreateBrush(dark ? "#86BAFF" : "#245DAA");
+        root.Resources["DashboardPrimaryTextBrush"] = highContrast ? SystemColors.ControlTextBrush : CreateBrush(dark ? "#0D2444" : "#FFFFFF");
+    }
+
+    private static Brush CreateBrush(string color)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)!);
+        brush.Freeze();
+        return brush;
     }
 }
