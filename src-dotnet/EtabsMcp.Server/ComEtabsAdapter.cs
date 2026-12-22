@@ -465,6 +465,12 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
             {
                 if (_detectedVersion is null) QueryVersionInfo();
                 string file = Convert.ToString(InvokeCom("", "GetModelFilename", new object?[] { true })) ?? "(unsaved)";
+                if (_product == CsiProductSpec.Etabs && EtabsSavedModelPath.IsWorkingAlias(file))
+                {
+                    string? basename = Convert.ToString(InvokeCom("", "GetModelFilename", new object?[] { false }));
+                    string? directory = Convert.ToString(InvokeCom("", "GetModelFilepath", Array.Empty<object?>()));
+                    file = EtabsSavedModelPath.Corroborate(file, basename, directory);
+                }
                 bool locked = Convert.ToBoolean(InvokeCom("", "GetModelIsLocked", Array.Empty<object?>()));
                 string? unitsName = null;
                 try

@@ -57,6 +57,12 @@ public sealed class SharedTransportEtabsAdapter : IEtabsAdapter
                 if (maj > 0) major = maj;
             }
             string file = Convert.ToString(_transport.Invoke("", "GetModelFilename", new object?[] { true })) ?? "(unsaved)";
+            if (EtabsSavedModelPath.IsWorkingAlias(file))
+            {
+                string? basename = Convert.ToString(_transport.Invoke("", "GetModelFilename", new object?[] { false }));
+                string? directory = Convert.ToString(_transport.Invoke("", "GetModelFilepath", Array.Empty<object?>()));
+                file = EtabsSavedModelPath.Corroborate(file, basename, directory);
+            }
             bool locked = Convert.ToBoolean(_transport.Invoke("", "GetModelIsLocked", Array.Empty<object?>()), CultureInfo.InvariantCulture);
             int uCode = Convert.ToInt32(_transport.Invoke("", "GetPresentUnits", Array.Empty<object?>()), CultureInfo.InvariantCulture);
             string units = EtabsConstants.UnitsReverse.GetValueOrDefault(uCode, $"Unknown({uCode})");
