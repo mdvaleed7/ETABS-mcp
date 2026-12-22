@@ -302,23 +302,23 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
             {
                 sm = etabsObj.GetType().InvokeMember("SapModel", BindingFlags.GetProperty, null, etabsObj, null);
             }
-            catch (Exception ex) when (_product == CsiProductSpec.Safe && OperatingSystem.IsWindows())
+            catch (Exception ex) when (IsPublisherProduct && OperatingSystem.IsWindows())
             {
                 dispatchError = ex;
             }
 
-            if (sm is null && _product == CsiProductSpec.Safe && OperatingSystem.IsWindows())
+            if (sm is null && IsPublisherProduct && OperatingSystem.IsWindows())
             {
                 try
                 {
-                    var accessor = ResolveSafeModelAccessor();
+                    var accessor = ResolvePublisherModelAccessor();
                     sm = accessor.GetValue(etabsObj);
                     modelInterface = accessor.PropertyType;
                 }
                 catch (Exception ex)
                 {
                     string original = dispatchError is null ? "null SapModel" : DescribeDispatchFailure(dispatchError);
-                    throw new InvalidOperationException($"Late-bound getter: {original}; typed SAFE getter: {DescribeDispatchFailure(ex)}.", ex);
+                    throw new InvalidOperationException($"Late-bound getter: {original}; typed {_product.ProductName} getter: {DescribeDispatchFailure(ex)}.", ex);
                 }
             }
 
@@ -339,22 +339,25 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         }
     }
 
+    private bool IsPublisherProduct => _product == CsiProductSpec.Safe || _product == CsiProductSpec.Etabs;
+
     [SupportedOSPlatform("windows")]
-    private static PropertyInfo ResolveSafeModelAccessor()
+    private PropertyInfo ResolvePublisherModelAccessor()
     {
-        // Use the publisher DLL beside the registered SAFE COM executable; never load a caller-supplied DLL.
-        using var progId = Registry.ClassesRoot.OpenSubKey($@"{SafeProgId}\CLSID");
+        // Only use the installed publisher DLL beside the product-specific registered executable.
+        string apiNamespace = _product == CsiProductSpec.Safe ? "SAFEv1" : "ETABSv1";
+        using var progId = Registry.ClassesRoot.OpenSubKey($@"{_product.ObjectProgId}\CLSID");
         string clsid = progId?.GetValue(null) as string
-            ?? throw new InvalidOperationException("SAFE COM ProgID is not registered.");
+            ?? throw new InvalidOperationException($"{_product.ProductName} COM ProgID is not registered.");
         using var server = Registry.ClassesRoot.OpenSubKey($@"CLSID\{clsid}\LocalServer32");
         string executable = (server?.GetValue(null) as string)?.Trim().Trim('"')
-            ?? throw new InvalidOperationException("SAFE COM LocalServer32 is not registered.");
+            ?? throw new InvalidOperationException($"{_product.ProductName} COM LocalServer32 is not registered.");
         if (!Path.IsPathFullyQualified(executable) ||
-            !string.Equals(Path.GetFileName(executable), "SAFE.exe", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Registered SAFE LocalServer32 is not a SAFE executable path.");
-        string assemblyPath = Path.Combine(Path.GetDirectoryName(executable)!, "SAFEv1.dll");
-        return Assembly.LoadFrom(assemblyPath).GetType("SAFEv1.cOAPI", throwOnError: true)!
-            .GetProperty("SapModel") ?? throw new MissingMemberException("SAFEv1.cOAPI.SapModel");
+            !string.Equals(Path.GetFileName(executable), _product.ExecutableName, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Registered {_product.ProductName} LocalServer32 is not a matching executable path.");
+        string assemblyPath = Path.Combine(Path.GetDirectoryName(executable)!, apiNamespace + ".dll");
+        return Assembly.LoadFrom(assemblyPath).GetType(apiNamespace + ".cOAPI", throwOnError: true)!
+            .GetProperty("SapModel") ?? throw new MissingMemberException(apiNamespace + ".cOAPI", "SapModel");
     }
 
     private static string DescribeDispatchFailure(Exception error)
@@ -523,7 +526,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         if (methods.Length == 0)
             throw new MissingMethodException(typedInterface.FullName, methodName);
         if (methods.Length != 1)
-            throw new AmbiguousMatchException($"SAFE method {methodName} has multiple signatures compatible with {args.Length} parameters.");
+            throw new AmbiguousMatchException($"CSI method {methodName} has multiple signatures compatible with {args.Length} parameters.");
         var method = methods[0];
         var parameterTypes = method.GetParameters();
         var invocationArguments = new object?[parameterTypes.Length];
