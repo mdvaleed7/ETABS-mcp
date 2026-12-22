@@ -880,6 +880,7 @@ public sealed class PluginEngine
 
     private string BuildThemeHelperCs(string name) => $$"""
 using System.Windows;
+using System.Windows.Media;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Markup;
 
@@ -896,6 +897,21 @@ public static class ThemeHelper
         root.Resources.MergedDictionaries.Clear();
         root.Resources.MergedDictionaries.Add(new ThemesDictionary { Theme = theme });
         root.Resources.MergedDictionaries.Add(new ControlsDictionary());
+        bool dark = theme == ApplicationTheme.Dark;
+        bool highContrast = SystemParameters.HighContrast;
+        root.Resources["SummaryBackgroundBrush"] = highContrast ? SystemColors.WindowBrush : CreateBrush(dark ? "#171A20" : "#F5F7FA");
+        root.Resources["SummarySurfaceBrush"] = highContrast ? SystemColors.ControlBrush : CreateBrush(dark ? "#252A34" : "#FFFFFF");
+        root.Resources["SummaryTextBrush"] = highContrast ? SystemColors.WindowTextBrush : CreateBrush(dark ? "#F5F7FA" : "#1A2433");
+        root.Resources["SummaryBorderBrush"] = highContrast ? SystemColors.WindowTextBrush : CreateBrush(dark ? "#8492A6" : "#5D6B7C");
+        root.Resources["SummaryPrimaryBrush"] = highContrast ? SystemColors.ControlBrush : CreateBrush(dark ? "#86BAFF" : "#245DAA");
+        root.Resources["SummaryPrimaryTextBrush"] = highContrast ? SystemColors.ControlTextBrush : CreateBrush(dark ? "#0D2444" : "#FFFFFF");
+    }
+
+    private static Brush CreateBrush(string color)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)!);
+        brush.Freeze();
+        return brush;
     }
 }
 """;
@@ -910,11 +926,11 @@ public static class ThemeHelper
     Width="980"
     Height="640"
     MinWidth="430"
-    MinHeight="390"
+    MinHeight="440"
     ExtendsContentIntoTitleBar="True"
     WindowBackdropType="Mica"
     WindowStartupLocation="CenterScreen">
-    <Grid>
+    <Grid Background="{DynamicResource SummaryBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -942,6 +958,9 @@ public static class ThemeHelper
                         AutomationProperties.Name="Refresh active model summary"
                         Content="Refresh Model"
                         Appearance="Primary"
+                        Background="{DynamicResource SummaryPrimaryBrush}"
+                        Foreground="{DynamicResource SummaryPrimaryTextBrush}"
+                        BorderBrush="{DynamicResource SummaryBorderBrush}"
                         Icon="{ui:SymbolIcon ArrowClockwise24}"
                         Click="RefreshButton_Click"
                         Margin="0,0,8,0" />
@@ -951,6 +970,9 @@ public static class ThemeHelper
                         IsEnabled="False"
                         Content="Export CSV"
                         Appearance="Secondary"
+                        Background="{DynamicResource SummarySurfaceBrush}"
+                        Foreground="{DynamicResource SummaryTextBrush}"
+                        BorderBrush="{DynamicResource SummaryBorderBrush}"
                         Icon="{ui:SymbolIcon ArrowExport24}"
                         Click="ExportCsvButton_Click" />
                 </StackPanel>
@@ -980,30 +1002,30 @@ public static class ThemeHelper
 
             <!-- Engineering KPI Cards -->
             <UniformGrid Grid.Row="2" Columns="2" Margin="0,0,0,12">
-                <ui:Card Padding="12" Margin="0,0,8,0">
+                <Border Padding="8,5" Margin="0,0,6,6" CornerRadius="5" Background="{DynamicResource SummarySurfaceBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="Points / Joints" FontTypography="Caption" Appearance="Secondary" />
-                        <ui:TextBlock x:Name="KpiPoints" Text="—" FontTypography="Title" />
+                        <ui:TextBlock Text="Points / Joints" FontTypography="Caption" Foreground="{DynamicResource SummaryTextBrush}" />
+                        <ui:TextBlock x:Name="KpiPoints" Text="—" FontTypography="Subtitle" Foreground="{DynamicResource SummaryTextBrush}" />
                     </StackPanel>
-                </ui:Card>
-                <ui:Card Padding="12" Margin="0,0,8,0">
+                </Border>
+                <Border Padding="8,5" Margin="0,0,6,6" CornerRadius="5" Background="{DynamicResource SummarySurfaceBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="Frames" FontTypography="Caption" Appearance="Secondary" />
-                        <ui:TextBlock x:Name="KpiFrames" Text="—" FontTypography="Title" />
+                        <ui:TextBlock Text="Frames" FontTypography="Caption" Foreground="{DynamicResource SummaryTextBrush}" />
+                        <ui:TextBlock x:Name="KpiFrames" Text="—" FontTypography="Subtitle" Foreground="{DynamicResource SummaryTextBrush}" />
                     </StackPanel>
-                </ui:Card>
-                <ui:Card Padding="12" Margin="0,0,8,0">
+                </Border>
+                <Border Padding="8,5" Margin="0,0,6,6" CornerRadius="5" Background="{DynamicResource SummarySurfaceBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="Areas / Slabs" FontTypography="Caption" Appearance="Secondary" />
-                        <ui:TextBlock x:Name="KpiAreas" Text="—" FontTypography="Title" />
+                        <ui:TextBlock Text="Areas / Slabs" FontTypography="Caption" Foreground="{DynamicResource SummaryTextBrush}" />
+                        <ui:TextBlock x:Name="KpiAreas" Text="—" FontTypography="Subtitle" Foreground="{DynamicResource SummaryTextBrush}" />
                     </StackPanel>
-                </ui:Card>
-                <ui:Card Padding="12">
+                </Border>
+                <Border Padding="8,5" Margin="0,0,6,6" CornerRadius="5" Background="{DynamicResource SummarySurfaceBrush}">
                     <StackPanel>
-                        <ui:TextBlock Text="Load Cases" FontTypography="Caption" Appearance="Secondary" />
-                        <ui:TextBlock x:Name="KpiCases" Text="—" FontTypography="Title" />
+                        <ui:TextBlock Text="Load Cases" FontTypography="Caption" Foreground="{DynamicResource SummaryTextBrush}" />
+                        <ui:TextBlock x:Name="KpiCases" Text="—" FontTypography="Subtitle" Foreground="{DynamicResource SummaryTextBrush}" />
                     </StackPanel>
-                </ui:Card>
+                </Border>
             </UniformGrid>
 
             <!-- Engineering Summary DataGrid -->
@@ -1149,7 +1171,7 @@ public partial class MainWindow : FluentWindow
 
             StatusBanner.Severity = InfoBarSeverity.Success;
             StatusBanner.Title = $"Connected to CSI {{_product.ProductName}} {s.ProgramVersion}";
-            StatusBanner.Message = $"Read-only | Units: {s.PresentUnits} | Model: {Path.GetFileName(s.ModelFile)}";
+            StatusBanner.Message = $"Read-only | Units: {s.PresentUnits} | Full model path in the table.";
         }
         catch (Exception ex)
         {
