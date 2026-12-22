@@ -224,6 +224,8 @@ public sealed partial class SafeToolHandlers
     {
         try
         {
+            if (!ValidCapacity(allowableCompression) || !ValidCapacity(allowableTension))
+                return Err("Pile allowable compression and tension, when supplied, must be finite and positive.");
             EnsureConnected();
             if (!string.IsNullOrWhiteSpace(caseOrCombo))
                 SelectSingleCaseOrCombo(caseOrCombo);
@@ -240,20 +242,39 @@ public sealed partial class SafeToolHandlers
                 "Results.JointReact");
 
             int n = Convert.ToInt32(args[2], CultureInfo.InvariantCulture);
-            var obj = ComEtabsAdapter.ToStringArray(args[3]);
-            var lc = ComEtabsAdapter.ToStringArray(args[5]);
-            var f1 = ComEtabsAdapter.ToDoubleArray(args[8]);
-            var f2 = ComEtabsAdapter.ToDoubleArray(args[9]);
-            var f3 = ComEtabsAdapter.ToDoubleArray(args[10]);
-            var m1 = ComEtabsAdapter.ToDoubleArray(args[11]);
-            var m2 = ComEtabsAdapter.ToDoubleArray(args[12]);
-            var m3 = ComEtabsAdapter.ToDoubleArray(args[13]);
+            if (n <= 0)
+                return Err("No pile/support reaction records were returned. Run analysis and verify the case and object selection.");
+            if (args[3] is not string[] obj || args[5] is not string[] lc ||
+                obj.Length != n || lc.Length != n)
+                return Err("Pile reaction object/case arrays do not match the reported record count.");
 
+            var components = args.Skip(8).Take(6).Select(value => value as double[]).ToArray();
+            if (components.Any(values => values is null || values.Length != n || values.Any(value => !double.IsFinite(value))))
+                return Err("Pile reaction force/moment arrays are missing, inconsistent, or non-finite.");
+            var f1 = components[0]!;
+            var f2 = components[1]!;
+            var f3 = components[2]!;
+            var m1 = components[3]!;
+            var m2 = components[4]!;
+            var m3 = components[5]!;
+
+            const double meshZeroTolerance = 1e-8;
             double maxComp = 0.0, maxTens = 0.0;
-            int compFailures = 0, tensFailures = 0;
+            int compFailures = 0, tensFailures = 0, excludedMeshRows = 0, unassessedRows = 0;
             var rows = new List<object>(n);
             for (int i = 0; i < n; i++)
             {
+                if (string.IsNullOrWhiteSpace(obj[i]))
+                {
+                    if (components.All(values => Math.Abs(values![i]) <= meshZeroTolerance))
+                    {
+                        excludedMeshRows++;
+                        continue;
+                    }
+                    return Err($"Pile reaction record {i + 1} has force or moment but no object identifier.");
+                }
+                if (string.IsNullOrWhiteSpace(lc[i]))
+                    return Err($"Pile reaction record {i + 1} has no load case or combination identifier.");
                 double comp = Math.Max(0.0, f3[i]);
                 double tens = Math.Max(0.0, -f3[i]);
                 if (comp > maxComp) maxComp = comp;
@@ -264,22 +285,31 @@ public sealed partial class SafeToolHandlers
                 if (compFail) compFailures++;
                 if (tensFail) tensFailures++;
 
+                bool hasLimits = allowableCompression.HasValue || allowableTension.HasValue;
+                bool unassessed = hasLimits && ((!allowableCompression.HasValue && comp > meshZeroTolerance) ||
+                    (!allowableTension.HasValue && tens > meshZeroTolerance));
+                if (unassessed) unassessedRows++;
                 rows.Add(new
                 {
                     @object = obj[i], load_case = lc[i],
                     F1 = f1[i], F2 = f2[i], F3 = f3[i], M1 = m1[i], M2 = m2[i], M3 = m3[i],
                     compression = comp, tension_uplift = tens,
-                    status = (compFail || tensFail) ? "FAIL" : (allowableCompression.HasValue || allowableTension.HasValue ? "PASS" : "INFO")
+                    status = (compFail || tensFail) ? "FAIL" : (unassessed ? "NOT_CHECKED" : hasLimits ? "PASS" : "INFO")
                 });
             }
 
-            string overall = (compFailures > 0 || tensFailures > 0)
-                ? "FAIL"
-                : (allowableCompression.HasValue || allowableTension.HasValue ? "PASS" : "INFO");
+            if (rows.Count == 0)
+                return Err($"No object-level pile reaction records were returned ({excludedMeshRows} zero mesh-only records excluded).");
+            string overall = (compFailures > 0 || tensFailures > 0) ? "FAIL"
+                : unassessedRows > 0 ? "WARNING_UNCHECKED"
+                : allowableCompression.HasValue || allowableTension.HasValue ? "PASS" : "INFO";
 
             return Ok(new
             {
-                total_records = n,
+                total_records = rows.Count,
+                source_records = n,
+                excluded_zero_mesh_records = excludedMeshRows,
+                not_checked_records = unassessedRows,
                 max_compression = Math.Round(maxComp, 4),
                 max_tension_uplift = Math.Round(maxTens, 4),
                 allowable_compression = allowableCompression,
@@ -288,7 +318,7 @@ public sealed partial class SafeToolHandlers
                 tension_failures = tensFailures,
                 overall,
                 rows
-            }, $"Evaluated {n} pile/support reaction(s): max compression={maxComp:0.##}, max uplift={maxTens:0.##} ({overall}).");
+            }, $"Evaluated {rows.Count} pile/support reaction(s): max compression={maxComp:0.##}, max uplift={maxTens:0.##} ({overall}).");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
@@ -328,10 +358,14 @@ public sealed partial class SafeToolHandlers
     /// soil bearing pressure, checks against allowable Safe Bearing Capacity (allowable_sbc), and detects
     /// uplift / tension separation zones.
     /// </summary>
+    private static bool ValidCapacity(double? capacity) =>
+        capacity is null || (double.IsFinite(capacity.Value) && capacity.Value > 0.0);
+
     public string CheckSoilBearing(double? allowableSbc = null, string tableKeyOverride = "", string groupName = "")
     {
         try
         {
+            if (!ValidCapacity(allowableSbc)) return Err("allowable_sbc must be finite and positive.");
             EnsureConnected();
             string? resolvedKey = string.IsNullOrWhiteSpace(tableKeyOverride)
                 ? FindMatchingTableKey(new[] { "Soil Pressures", "Soil Pressure", "Area Spring Forces" })
@@ -344,17 +378,10 @@ public sealed partial class SafeToolHandlers
             if (rows.Count == 0)
                 return Err($"Soil table '{resolvedKey}' returned 0 rows. Run analysis and verify soil subgrade assignments.");
 
-            string? pressureCol = fields.FirstOrDefault(f =>
-                f.Contains("SoilPress", StringComparison.OrdinalIgnoreCase) ||
-                f.Contains("Soil Pressure", StringComparison.OrdinalIgnoreCase) ||
-                f.Equals("Pressure", StringComparison.OrdinalIgnoreCase) ||
-                f.Equals("F3", StringComparison.OrdinalIgnoreCase) ||
-                f.Contains("Stress", StringComparison.OrdinalIgnoreCase));
-
-            if (pressureCol is null)
-                return Ok(new { table_key = resolvedKey, fields, row_count = rows.Count, sample_rows = rows.Take(20) },
-                    $"Loaded '{resolvedKey}' ({rows.Count} rows), but could not auto-identify pressure column; inspect fields directly.");
-
+            string? pressureCol = fields.FirstOrDefault(f => f.Equals("SoilPressure", StringComparison.OrdinalIgnoreCase));
+            if (!resolvedKey.Equals("Soil Pressures", StringComparison.OrdinalIgnoreCase) || pressureCol is null)
+                return Ok(new { table_key = resolvedKey, fields, row_count = rows.Count, overall = "UNVERIFIED", sample_rows = rows.Take(20) },
+                    $"Loaded ''{resolvedKey}'' but its pressure field, units or sign convention are not verified. No bearing check was performed.");
             double peakBearing = 0.0;
             double maxTension = 0.0;
             int upliftCount = 0;
@@ -363,18 +390,11 @@ public sealed partial class SafeToolHandlers
 
             foreach (var row in rows)
             {
-                if (!TryParseDouble(row.GetValueOrDefault(pressureCol), out double p)) continue;
-                // CSI SAFE convention: compressive soil bearing pressure is negative (upward reaction on underside of mat)
-                // or positive in magnitude depending on table; track signed min/max cleanly.
-                double bearingMag = p < 0 ? -p : 0.0;
-                double tensionMag = p > 0 ? p : 0.0;
-                // If all values are non-negative (absolute bearing pressure table), treat positive as bearing.
-                if (p > 0 && rows.All(r => !TryParseDouble(r.GetValueOrDefault(pressureCol), out double v) || v >= 0))
-                {
-                    bearingMag = p;
-                    tensionMag = 0.0;
-                }
-
+                if (!TryParseDouble(row.GetValueOrDefault(pressureCol), out double p))
+                    return Err($"Soil table ''{resolvedKey}'' contains a missing or non-finite pressure. No bearing check was performed.");
+                // Verified SAFE 22 Soil Pressures / SoilPressure convention: compression is negative.
+                double bearingMag = Math.Max(0.0, -p);
+                double tensionMag = Math.Max(0.0, p);
                 if (bearingMag > peakBearing) { peakBearing = bearingMag; governingRow = row; }
                 if (tensionMag > maxTension) maxTension = tensionMag;
                 if (Math.Abs(p) < 1e-9 || tensionMag > 1e-6) upliftCount++;
@@ -382,11 +402,12 @@ public sealed partial class SafeToolHandlers
             }
 
             string status = allowableSbc.HasValue
-                ? (exceedCount == 0 ? "PASS" : "FAIL")
-                : "INFO";
-            double? dc = allowableSbc.HasValue && allowableSbc.Value > 0
-                ? Math.Round(peakBearing / allowableSbc.Value, 4)
-                : null;
+                ? (exceedCount > 0 ? "FAIL" : (maxTension > 1e-6 || peakBearing <= 0 ? "WARNING_UPLIFT" : "PASS"))
+                : (maxTension > 1e-6 || peakBearing <= 0 ? "WARNING_UPLIFT" : "INFO");
+            double? dc = allowableSbc.HasValue ? peakBearing / allowableSbc.Value : null;
+            if (dc.HasValue && !double.IsFinite(dc.Value))
+                return Err("Soil bearing utilization is non-finite. Verify pressure and allowable capacity units.");
+            if (dc.HasValue) dc = Math.Round(dc.Value, 4);
 
             return Ok(new
             {
@@ -417,15 +438,18 @@ public sealed partial class SafeToolHandlers
         try
         {
             EnsureConnected();
-            if (maxAllowedRatio <= 0) return Err("max_allowed_ratio must be positive.");
+            if (!ValidCapacity(maxAllowedRatio)) return Err("max_allowed_ratio must be finite and positive.");
 
             string? resolvedKey = string.IsNullOrWhiteSpace(tableKeyOverride)
-                ? FindMatchingTableKey(new[] { "Punching Shear", "Concrete Slab Design - Punching", "Punching" })
+                ? FindMatchingTableKey(new[] { "Concrete Slab Design - Punching Shear Data", "Concrete Slab Design - Punching Shear", "Punching Shear" },
+                    IsPunchingOutputTable, prioritizeExact: true)
                 : tableKeyOverride;
             if (string.IsNullOrWhiteSpace(resolvedKey))
                 return Err("Could not locate a Punching Shear table in this SAFE model.",
                     "Run slab design (safe_run_slab_design) first, or call safe_get_available_tables and pass table_key_override.");
 
+            if (!IsPunchingOutputTable(resolvedKey))
+                return Err($"Punching shear table '{resolvedKey}' is not a recognized output table.");
             var (fields, rows) = ReadDisplayTable(resolvedKey, groupName);
             if (rows.Count == 0)
                 return Err($"Punching shear table '{resolvedKey}' returned 0 rows. Run analysis and slab design first.");
@@ -436,7 +460,7 @@ public sealed partial class SafeToolHandlers
                 f.Contains("Util", StringComparison.OrdinalIgnoreCase));
 
             if (ratioCol is null)
-                return Ok(new { table_key = resolvedKey, fields, rows }, $"Loaded '{resolvedKey}' ({rows.Count} rows).");
+                return Err($"Punching shear table '{resolvedKey}' has no identifiable D/C ratio field. No check was performed.");
 
             var evaluated = new List<object>(rows.Count);
             int failures = 0, notCalculated = 0;
@@ -444,7 +468,7 @@ public sealed partial class SafeToolHandlers
             foreach (var row in rows)
             {
                 string raw = row.GetValueOrDefault(ratioCol) ?? "";
-                bool parsed = TryParseDouble(raw, out double ratio);
+                bool parsed = TryParseDouble(raw, out double ratio) && ratio >= 0.0;
                 string status;
                 if (!parsed)
                 {
@@ -527,6 +551,8 @@ public sealed partial class SafeToolHandlers
             var layer = ComEtabsAdapter.ToStringArray(args[14]);
 
             int n = strip.Length;
+            if (n == 0)
+                return Err("No slab/foundation design strip results were returned. Verify design strip assignments and rerun slab design.");
             int take = Math.Min(n, Math.Max(1, maxRows));
             var rows = Enumerable.Range(0, take).Select(i => new
             {
@@ -759,7 +785,14 @@ public sealed partial class SafeToolHandlers
             throw new InvalidOperationException($"Could not select load case or combination '{name}' for output.");
     }
 
-    private string? FindMatchingTableKey(string[] preferredSubstrings)
+    private static bool IsPunchingOutputTable(string key) =>
+        key.Contains("Punching", StringComparison.OrdinalIgnoreCase) &&
+        !key.Contains("Overwrite", StringComparison.OrdinalIgnoreCase) &&
+        !key.Contains("Input", StringComparison.OrdinalIgnoreCase) &&
+        !key.Contains("Preference", StringComparison.OrdinalIgnoreCase);
+
+    private string? FindMatchingTableKey(string[] preferredSubstrings,
+        Func<string, bool>? filter = null, bool prioritizeExact = false)
     {
         object?[] args = { 0, Array.Empty<string>(), Array.Empty<string>(), Array.Empty<int>(), Array.Empty<bool>() };
         int ret = Convert.ToInt32(_safe.InvokeCom("DatabaseTables", "GetAllTables", args, new[] { 0, 1, 2, 3, 4 }), CultureInfo.InvariantCulture);
@@ -768,6 +801,11 @@ public sealed partial class SafeToolHandlers
         var keys = ComEtabsAdapter.ToStringArray(args[1]);
         var names = ComEtabsAdapter.ToStringArray(args[2]);
         var empty = ComEtabsAdapter.ToBoolArray(args[4]);
+        if (prioritizeExact)
+            foreach (string sub in preferredSubstrings)
+                foreach (string key in keys)
+                    if ((filter is null || filter(key)) && key.Equals(sub, StringComparison.OrdinalIgnoreCase))
+                        return key;
 
         foreach (string sub in preferredSubstrings)
         {
@@ -777,6 +815,7 @@ public sealed partial class SafeToolHandlers
                 bool isEmpty = i < empty.Length && empty[i];
                 if (isEmpty) continue;
                 string nm = i < names.Length ? names[i] : "";
+                if (filter is not null && (!filter(keys[i]) || (!string.IsNullOrEmpty(nm) && !filter(nm)))) continue;
                 if (keys[i].Contains(sub, StringComparison.OrdinalIgnoreCase) || nm.Contains(sub, StringComparison.OrdinalIgnoreCase))
                     return keys[i];
             }
@@ -786,6 +825,7 @@ public sealed partial class SafeToolHandlers
             for (int i = 0; i < keys.Length; i++)
             {
                 string nm = i < names.Length ? names[i] : "";
+                if (filter is not null && (!filter(keys[i]) || (!string.IsNullOrEmpty(nm) && !filter(nm)))) continue;
                 if (keys[i].Contains(sub, StringComparison.OrdinalIgnoreCase) || nm.Contains(sub, StringComparison.OrdinalIgnoreCase))
                     return keys[i];
             }
@@ -802,8 +842,13 @@ public sealed partial class SafeToolHandlers
         int numRecs = Convert.ToInt32(args[5], CultureInfo.InvariantCulture);
         var data = ComEtabsAdapter.ToStringArray(args[6]);
 
+        if (numRecs < 0 || (numRecs > 0 && fields.Length == 0) ||
+            data.LongLength != (long)numRecs * fields.Length ||
+            fields.Any(string.IsNullOrWhiteSpace) ||
+            fields.Distinct(StringComparer.OrdinalIgnoreCase).Count() != fields.Length)
+            throw new InvalidOperationException($"SAFE display table '{tableKey}' returned an inconsistent field/record shape.");
         var rows = new List<Dictionary<string, string?>>(numRecs);
-        if (fields.Length == 0 || numRecs == 0) return (fields, rows);
+        if (numRecs == 0) return (fields, rows);
         for (int r = 0; r < numRecs; r++)
         {
             var dict = new Dictionary<string, string?>(fields.Length, StringComparer.OrdinalIgnoreCase);
@@ -830,7 +875,7 @@ public sealed partial class SafeToolHandlers
     {
         value = 0.0;
         if (string.IsNullOrWhiteSpace(raw)) return false;
-        return double.TryParse(raw.Trim(), NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value)
+        return double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value)
             && !double.IsNaN(value) && !double.IsInfinity(value);
     }
 }

@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -59,6 +60,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     private readonly object _comSync = new();
     private object? _etabsObject;
     private object? _sapModel;
+    private Type? _sapModelInterface;
     private string _connectionMode = "Disconnected";
     private string? _detectedVersion;
     private int? _detectedMajorVersion;
@@ -129,6 +131,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
                 return false;
             }
 
+            string? bindingFailure = null;
             // Strategy 1: Direct OLE GetActiveObject on verified CSI running object ProgID
             try
             {
@@ -138,7 +141,8 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
                     int hrObj = GetActiveObject(ref clsid, IntPtr.Zero, out object obj);
                     if (hrObj == 0 && obj is not null)
                     {
-                        return BindEtabsObject(obj, "AttachedToExisting", out message);
+                        if (BindEtabsObject(obj, "AttachedToExisting", out message)) return true;
+                        bindingFailure = message;
                     }
                 }
             }
@@ -160,7 +164,10 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
                         {
                             object? obj = helperType.InvokeMember("GetObject", BindingFlags.InvokeMethod, null, helper, new object[] { _product.ObjectProgId });
                             if (obj is not null)
-                                return BindEtabsObject(obj, "AttachedViaHelper", out message);
+                            {
+                                if (BindEtabsObject(obj, "AttachedViaHelper", out message)) return true;
+                                bindingFailure = bindingFailure is null ? message : $"{bindingFailure}; {message}";
+                            }
                         }
                         finally
                         {
@@ -174,6 +181,11 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
                 // No active instance found
             }
 
+            if (bindingFailure is not null)
+            {
+                message = bindingFailure;
+                return false;
+            }
             string verList = string.Join("/", _product.KnownMajorVersions.Take(3).Select(v => $"v{v}"));
             message = $"No running {_product.ProductName} ({verList}) instance found. Start {_product.ProductName} or call connect with launch_if_needed=true.";
             return false;
@@ -282,14 +294,37 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     {
         try
         {
-            object? sm = etabsObj.GetType().InvokeMember("SapModel", BindingFlags.GetProperty, null, etabsObj, null);
-            if (sm is null)
-            {
-                if (OperatingSystem.IsWindows() && Marshal.IsComObject(etabsObj)) Marshal.ReleaseComObject(etabsObj);
-                message = "Connected to ETABS COM object, but SapModel property was null.";
-                return false;
-            }
             _etabsObject = etabsObj;
+            object? sm = null;
+            Exception? dispatchError = null;
+            Type? modelInterface = null;
+            try
+            {
+                sm = etabsObj.GetType().InvokeMember("SapModel", BindingFlags.GetProperty, null, etabsObj, null);
+            }
+            catch (Exception ex) when (_product == CsiProductSpec.Safe && OperatingSystem.IsWindows())
+            {
+                dispatchError = ex;
+            }
+
+            if (sm is null && _product == CsiProductSpec.Safe && OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    var accessor = ResolveSafeModelAccessor();
+                    sm = accessor.GetValue(etabsObj);
+                    modelInterface = accessor.PropertyType;
+                }
+                catch (Exception ex)
+                {
+                    string original = dispatchError is null ? "null SapModel" : DescribeDispatchFailure(dispatchError);
+                    throw new InvalidOperationException($"Late-bound getter: {original}; typed SAFE getter: {DescribeDispatchFailure(ex)}.", ex);
+                }
+            }
+
+            if (sm is null)
+                throw new InvalidOperationException($"{_product.ProductName} SapModel property returned null.");
+            _sapModelInterface = modelInterface;
             _sapModel = sm;
             _connectionMode = mode;
             QueryVersionInfo();
@@ -299,9 +334,35 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         catch (Exception ex)
         {
             Detach();
-            message = $"Failed to bind {_product.ProductName} SapModel: {ex.Message}";
+            message = $"Failed to bind {_product.ProductName} SapModel ({mode}): {DescribeDispatchFailure(ex)}";
             return false;
         }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static PropertyInfo ResolveSafeModelAccessor()
+    {
+        // Use the publisher DLL beside the registered SAFE COM executable; never load a caller-supplied DLL.
+        using var progId = Registry.ClassesRoot.OpenSubKey($@"{SafeProgId}\CLSID");
+        string clsid = progId?.GetValue(null) as string
+            ?? throw new InvalidOperationException("SAFE COM ProgID is not registered.");
+        using var server = Registry.ClassesRoot.OpenSubKey($@"CLSID\{clsid}\LocalServer32");
+        string executable = (server?.GetValue(null) as string)?.Trim().Trim('"')
+            ?? throw new InvalidOperationException("SAFE COM LocalServer32 is not registered.");
+        if (!Path.IsPathFullyQualified(executable) ||
+            !string.Equals(Path.GetFileName(executable), "SAFE.exe", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Registered SAFE LocalServer32 is not a SAFE executable path.");
+        string assemblyPath = Path.Combine(Path.GetDirectoryName(executable)!, "SAFEv1.dll");
+        return Assembly.LoadFrom(assemblyPath).GetType("SAFEv1.cOAPI", throwOnError: true)!
+            .GetProperty("SapModel") ?? throw new MissingMemberException("SAFEv1.cOAPI.SapModel");
+    }
+
+    private static string DescribeDispatchFailure(Exception error)
+    {
+        var root = error.GetBaseException();
+        return ReferenceEquals(error, root)
+            ? $"{root.Message} (0x{root.HResult:X8})"
+            : $"{error.Message} Root cause: {root.Message} (0x{root.HResult:X8})";
     }
 
     private void QueryVersionInfo()
@@ -312,9 +373,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         try
         {
             object?[] args = { "", 0.0 };
-            var mods = new ParameterModifier(2);
-            mods[0] = true; mods[1] = true;
-            int ret = Convert.ToInt32(_sapModel.GetType().InvokeMember("GetVersion", BindingFlags.InvokeMethod, null, _sapModel, args, new[] { mods }, null, null));
+            int ret = Convert.ToInt32(InvokeCom("", "GetVersion", args, new[] { 0, 1 }));
             if (ret == 0)
             {
                 string verStr = Convert.ToString(args[0]) ?? "";
@@ -348,6 +407,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
                     Marshal.ReleaseComObject(_etabsObject);
             }
             _sapModel = null;
+            _sapModelInterface = null;
             _etabsObject = null;
             _connectionMode = "Disconnected";
             _detectedVersion = null;
@@ -364,18 +424,30 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         return _sapModel;
     }
 
-    private static object GetSubInterface(object root, string path)
+    private (object Target, Type? Interface) GetSubInterface(object root, string path)
     {
-        if (string.IsNullOrEmpty(path)) return root;
+        Type? currentInterface = _sapModelInterface;
+        if (string.IsNullOrEmpty(path)) return (root, currentInterface);
         object current = root;
         foreach (string segment in path.Split('.'))
         {
             if (!SafeIdent.IsMatch(segment))
                 throw new ArgumentException($"Invalid interface path segment '{segment}'.");
-            current = current.GetType().InvokeMember(segment, BindingFlags.GetProperty, null, current, null)
-                ?? throw new InvalidOperationException($"Interface '{segment}' returned null.");
+            if (currentInterface is not null)
+            {
+                var property = currentInterface.GetProperty(segment)
+                    ?? throw new MissingMemberException(currentInterface.FullName, segment);
+                current = property.GetValue(current)
+                    ?? throw new InvalidOperationException($"Interface '{segment}' returned null.");
+                currentInterface = property.PropertyType;
+            }
+            else
+            {
+                current = current.GetType().InvokeMember(segment, BindingFlags.GetProperty, null, current, null)
+                    ?? throw new InvalidOperationException($"Interface '{segment}' returned null.");
+            }
         }
-        return current;
+        return (current, currentInterface);
     }
 
     public EtabsStatus GetStatus()
@@ -389,12 +461,12 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
             try
             {
                 if (_detectedVersion is null) QueryVersionInfo();
-                string file = Convert.ToString(_sapModel.GetType().InvokeMember("GetModelFilename", BindingFlags.InvokeMethod, null, _sapModel, new object[] { true })) ?? "(unsaved)";
-                bool locked = Convert.ToBoolean(_sapModel.GetType().InvokeMember("GetModelIsLocked", BindingFlags.InvokeMethod, null, _sapModel, null));
+                string file = Convert.ToString(InvokeCom("", "GetModelFilename", new object?[] { true })) ?? "(unsaved)";
+                bool locked = Convert.ToBoolean(InvokeCom("", "GetModelIsLocked", Array.Empty<object?>()));
                 string? unitsName = null;
                 try
                 {
-                    int uCode = Convert.ToInt32(_sapModel.GetType().InvokeMember("GetPresentUnits", BindingFlags.InvokeMethod, null, _sapModel, null));
+                    int uCode = Convert.ToInt32(InvokeCom("", "GetPresentUnits", Array.Empty<object?>()));
                     unitsName = EtabsConstants.UnitsReverse.GetValueOrDefault(uCode, uCode.ToString(CultureInfo.InvariantCulture));
                 }
                 catch { /* optional */ }
@@ -411,7 +483,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
             }
             catch (Exception ex)
             {
-                return new EtabsStatus(true, "(unable to query)", null, _detectedVersion, _detectedMajorVersion, _connectionMode, null, installed, ex.Message);
+                return new EtabsStatus(true, "(unable to query)", null, _detectedVersion, _detectedMajorVersion, _connectionMode, null, installed, DescribeDispatchFailure(ex));
             }
         }
     }
@@ -420,7 +492,9 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     {
         lock (_comSync)
         {
-            object target = GetSubInterface(RequireSapModel(), interfacePath);
+            var (target, typedInterface) = GetSubInterface(RequireSapModel(), interfacePath);
+            if (typedInterface is not null)
+                return InvokeTyped(typedInterface, target, methodName, args);
             if (byRefIndices is { Length: > 0 } && args.Length > 0)
             {
                 var mods = new ParameterModifier(args.Length);
@@ -432,13 +506,53 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         }
     }
 
+    private static object? InvokeTyped(Type typedInterface, object target, string methodName, object?[] args)
+    {
+        var namedMethods = typedInterface.GetMethods().Where(m =>
+            m.Name.Equals(methodName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var methods = namedMethods.Where(m => m.GetParameters().Length == args.Length).ToArray();
+        if (methods.Length == 0)
+        {
+            methods = namedMethods.Where(m =>
+            {
+                var parameters = m.GetParameters();
+                return parameters.Length > args.Length &&
+                    parameters.Skip(args.Length).All(p => p.IsOptional && p.HasDefaultValue && !p.ParameterType.IsByRef);
+            }).ToArray();
+        }
+        if (methods.Length == 0)
+            throw new MissingMethodException(typedInterface.FullName, methodName);
+        if (methods.Length != 1)
+            throw new AmbiguousMatchException($"SAFE method {methodName} has multiple signatures compatible with {args.Length} parameters.");
+        var method = methods[0];
+        var parameterTypes = method.GetParameters();
+        var invocationArguments = new object?[parameterTypes.Length];
+        Array.Copy(args, invocationArguments, args.Length);
+        for (int i = args.Length; i < invocationArguments.Length; i++)
+            invocationArguments[i] = parameterTypes[i].DefaultValue;
+        for (int i = 0; i < invocationArguments.Length; i++)
+        {
+            Type type = parameterTypes[i].ParameterType;
+            if (type.IsByRef) type = type.GetElementType()!;
+            if (type.IsEnum && invocationArguments[i] is object number && !type.IsInstanceOfType(number))
+                invocationArguments[i] = Enum.ToObject(type, number);
+        }
+        var result = method.Invoke(target, invocationArguments);
+        for (int i = 0; i < args.Length; i++)
+            if (parameterTypes[i].ParameterType.IsByRef)
+                args[i] = invocationArguments[i];
+        return result;
+    }
+
     public bool HasComMethod(string interfacePath, string methodName)
     {
         lock (_comSync)
         {
             try
             {
-                object target = GetSubInterface(RequireSapModel(), interfacePath);
+                var (target, typedInterface) = GetSubInterface(RequireSapModel(), interfacePath);
+                if (typedInterface is not null)
+                    return typedInterface.GetMethods().Any(m => m.Name.Equals(methodName, StringComparison.OrdinalIgnoreCase));
                 if (target.GetType().GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase) is not null)
                     return true;
                 if (OperatingSystem.IsWindows() && Marshal.IsComObject(target))
