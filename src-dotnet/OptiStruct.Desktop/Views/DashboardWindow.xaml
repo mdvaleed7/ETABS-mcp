@@ -8,9 +8,9 @@
 
         <!-- Standard WPF header; OS-owned window chrome -->
         <WrapPanel Grid.Row="0" Margin="14,8">
-            <TextBlock Text="OptiStruct ETABS Dashboard" FontSize="19" FontWeight="SemiBold" Margin="0,0,16,0" VerticalAlignment="Center"/>
+            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="OptiStruct ETABS Dashboard" FontSize="19" FontWeight="SemiBold" Margin="0,0,16,0" VerticalAlignment="Center"/>
             <ComboBox ItemsSource="{Binding Jurisdictions}" SelectedItem="{Binding SelectedJurisdiction}" Width="140" Margin="0,0,10,0" ToolTip="Active design jurisdiction" AutomationProperties.Name="Design jurisdiction"/>
-            <CheckBox x:Name="ThemeToggle" AutomationProperties.Name="Dark theme" IsChecked="True" Content="Dark theme" VerticalAlignment="Center"/>
+            <CheckBox Foreground="{DynamicResource DashboardTextBrush}" x:Name="ThemeToggle" AutomationProperties.Name="Dark theme" IsChecked="True" Content="Dark theme" VerticalAlignment="Center"/>
         </WrapPanel>
 
         <!-- Main Dashboard Telemetry Strip -->
@@ -23,56 +23,52 @@
                 <Border Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}">
                     <StackPanel>
                         <TextBlock Text="ETABS CONNECTION" FontSize="10" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
-                        <TextBlock Text="{Binding ConnectionStatus}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="{Binding ConnectionStatus}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                         <TextBlock Text="{Binding EtabsVersion, StringFormat=Ver: {0}}" FontSize="11"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </Border>
                 <Border Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}">
                     <StackPanel>
                         <TextBlock Text="ACTIVE MODEL" FontSize="10" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
-                        <TextBlock Text="{Binding ActiveModelName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="{Binding ActiveModelName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                         <TextBlock Text="{Binding ActiveModelPath}" ToolTip="{Binding ActiveModelPath}" FontSize="10" TextTrimming="CharacterEllipsis"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </Border>
                 <Border Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}">
                     <StackPanel>
                         <TextBlock Text="MODEL UNITS" FontSize="10" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
-                        <TextBlock Text="{Binding PresentUnits}" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="{Binding PresentUnits}" FontWeight="SemiBold" Margin="0,2,0,0" />
                         <TextBlock Text="Internal math: SI" FontSize="11"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </Border>
                 <Border Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}">
                     <StackPanel>
                         <TextBlock Text="INVENTORY" FontSize="10" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
-                        <TextBlock FontWeight="SemiBold" Margin="0,2,0,0">
-                            <Run Text="{Binding StoryCount}" /><Run Text=" St • " /><Run Text="{Binding GridCount}" /><Run Text=" Gr" />
-                        </TextBlock>
-                        <TextBlock FontSize="11" Foreground="{DynamicResource DashboardTextBrush}">
-                            <Run Text="{Binding JointCount}" /><Run Text=" J • " /><Run Text="{Binding FrameCount}" /><Run Text=" F • " /><Run Text="{Binding AreaCount}" /><Run Text=" A" />
-                        </TextBlock>
+                        <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="{Binding InventoryText}" FontWeight="SemiBold" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding InventoryDetails}" FontSize="11" Foreground="{DynamicResource DashboardTextBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
                 <Border Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}">
                     <StackPanel>
                         <TextBlock Text="ANALYSIS STATUS" FontSize="10" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
-                        <TextBlock Text="{Binding AnalysisStatusSummary}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="{Binding AnalysisStatusSummary}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                         <TextBlock Text="Read-only inspection" FontSize="11"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </Border>
                 <Border Width="154" Margin="0,0,6,6" Padding="8" Background="{DynamicResource DashboardSurfaceBrush}">
                     <StackPanel>
                         <TextBlock Text="VALIDATION STATUS" FontSize="10" FontWeight="SemiBold"  Foreground="{DynamicResource DashboardTextBrush}"/>
-                        <TextBlock Text="{Binding ValidationStatusSummary}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                        <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="{Binding ValidationStatusSummary}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                         <TextBlock Text="Model QA Gate" FontSize="11"  Foreground="{DynamicResource DashboardTextBrush}"/>
                     </StackPanel>
                 </Border>
             </WrapPanel>
 
             <WrapPanel Grid.Row="0" Margin="0,0,0,6" AutomationProperties.Name="Model connection actions">
-                <Button Content="Connect" AutomationProperties.Name="Connect to ETABS" Command="{Binding ConnectCommand}" Margin="0,0,6,0"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
-                <Button Content="Refresh" AutomationProperties.Name="Refresh model snapshot" Command="{Binding RefreshModelCommand}" Margin="0,0,6,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
-                <Button Content="Run QA" AutomationProperties.Name="Run model QA" Command="{Binding RunModelQaCommand}" Margin="0,0,6,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
-                <Button Content="Detach" AutomationProperties.Name="Detach from ETABS" Command="{Binding DisconnectCommand}"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Connect" AutomationProperties.Name="Connect to ETABS" Command="{Binding ConnectCommand}" Margin="0,0,6,0" />
+                <Button Content="Refresh" AutomationProperties.Name="Refresh model snapshot" Command="{Binding RefreshModelCommand}" Margin="0,0,6,0" />
+                <Button Content="Run QA" AutomationProperties.Name="Run model QA" Command="{Binding RunModelQaCommand}" Margin="0,0,6,0" />
+                <Button Content="Detach" AutomationProperties.Name="Detach from ETABS" Command="{Binding DisconnectCommand}" />
             </WrapPanel>
         </Grid>
 
@@ -88,12 +84,12 @@
             <Border Grid.Column="0" Padding="6" Background="{DynamicResource DashboardSurfaceBrush}">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="ENGINEERING MODULES" FontSize="11" FontWeight="SemiBold" Margin="8,4,8,8"  Foreground="{DynamicResource DashboardTextBrush}"/>
-                    <ListBox AutomationProperties.Name="Engineering modules" ScrollViewer.VerticalScrollBarVisibility="Auto" ItemsSource="{Binding Modules}" SelectedItem="{Binding SelectedModule}" BorderThickness="0" Background="Transparent">
+                    <ListBox AutomationProperties.Name="Engineering modules" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemsSource="{Binding Modules}" SelectedItem="{Binding SelectedModule}" BorderThickness="0" Background="Transparent">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="4,3">
-                                    <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" />
-                                    <TextBlock Text="{Binding Subtitle}" FontSize="11" TextTrimming="CharacterEllipsis"  Foreground="{DynamicResource DashboardTextBrush}"/>
+                                    <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="13" />
+                                    <TextBlock Text="{Binding Subtitle}" FontSize="11" TextWrapping="Wrap"  Foreground="{DynamicResource DashboardTextBrush}"/>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -111,11 +107,11 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                            <TextBlock DockPanel.Dock="Top" Text="Stories (SI: meters)" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" DockPanel.Dock="Top" Text="Stories (SI: meters)" FontWeight="SemiBold" Margin="0,0,0,6" />
                             <DataGrid ItemsSource="{Binding Stories}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
                         <DockPanel Grid.Row="1">
-                            <TextBlock DockPanel.Dock="Top" Text="Grid Systems (SI: meters)" FontWeight="SemiBold" Margin="0,0,0,6" />
+                            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" DockPanel.Dock="Top" Text="Grid Systems (SI: meters)" FontWeight="SemiBold" Margin="0,0,0,6" />
                             <DataGrid ItemsSource="{Binding Grids}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
                     </Grid>
@@ -125,7 +121,7 @@
                 <TabItem Header="Model QA">
                     <DockPanel Margin="8">
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                            <Button Content="Run Structural Model QA Audit" Command="{Binding RunModelQaCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                            <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Run Structural Model QA Audit" Command="{Binding RunModelQaCommand}" />
                         </WrapPanel>
                         <DataGrid ItemsSource="{Binding QaChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
@@ -140,15 +136,15 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" Margin="0,0,0,6">
-                            <TextBlock DockPanel.Dock="Top" Text="Materials (MPa, kN/m³)" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" DockPanel.Dock="Top" Text="Materials (MPa, kN/m³)" FontWeight="SemiBold" />
                             <DataGrid ItemsSource="{Binding Materials}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
                         <DockPanel Grid.Row="1" Margin="0,0,0,6">
-                            <TextBlock DockPanel.Dock="Top" Text="Frame Sections (mm)" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" DockPanel.Dock="Top" Text="Frame Sections (mm)" FontWeight="SemiBold" />
                             <DataGrid ItemsSource="{Binding FrameSections}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
                         <DockPanel Grid.Row="2">
-                            <TextBlock DockPanel.Dock="Top" Text="Area Sections (mm)" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" DockPanel.Dock="Top" Text="Area Sections (mm)" FontWeight="SemiBold" />
                             <DataGrid ItemsSource="{Binding AreaSections}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
                     </Grid>
@@ -159,11 +155,11 @@
                     <DockPanel Margin="8">
                         <Border DockPanel.Dock="Top" Padding="10" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}">
                             <WrapPanel Orientation="Horizontal">
-                                <StackPanel Margin="0,0,8,0"><TextBlock Text="Pattern Name" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding NewPatternName}" AutomationProperties.Name="Load pattern name" Width="140"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
-                                <StackPanel Margin="0,0,8,0"><TextBlock Text="Type (SuperDead/Live)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding NewPatternType}" AutomationProperties.Name="Load pattern type" Width="140"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
-                                <StackPanel Margin="0,0,8,0"><TextBlock Text="SW Mult" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding NewPatternSelfWeight}" AutomationProperties.Name="Self-weight multiplier" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
-                                <CheckBox AutomationProperties.Name="Dry run without changing the model" IsEnabled="{Binding CanEnableLiveWrites}" IsChecked="{Binding DryRunWrites}" Content="Dry-run preview (unchecked = live write)" Margin="0,0,10,0" />
-                                <Button Content="Create Pattern" Command="{Binding CreateLoadPatternCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                                <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Pattern Name" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding NewPatternName}" AutomationProperties.Name="Load pattern name" Width="140"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
+                                <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Type (SuperDead/Live)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding NewPatternType}" AutomationProperties.Name="Load pattern type" Width="140"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
+                                <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="SW Mult" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding NewPatternSelfWeight}" AutomationProperties.Name="Self-weight multiplier" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
+                                <CheckBox Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Dry run without changing the model" IsEnabled="{Binding CanEnableLiveWrites}" IsChecked="{Binding DryRunWrites}" Content="Dry-run preview (unchecked = live write)" Margin="0,0,10,0" />
+                                <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Create Pattern" Command="{Binding CreateLoadPatternCommand}" />
                             </WrapPanel>
                         </Border>
                         <DataGrid ItemsSource="{Binding LoadPatterns}" AutoGenerateColumns="True" IsReadOnly="True" />
@@ -178,11 +174,11 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                            <TextBlock DockPanel.Dock="Top" Text="Load Cases" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" DockPanel.Dock="Top" Text="Load Cases" FontWeight="SemiBold" />
                             <DataGrid ItemsSource="{Binding LoadCases}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
                         <DockPanel Grid.Row="1">
-                            <TextBlock DockPanel.Dock="Top" Text="Load Combinations" FontWeight="SemiBold" />
+                            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" DockPanel.Dock="Top" Text="Load Combinations" FontWeight="SemiBold" />
                             <DataGrid ItemsSource="{Binding LoadCombos}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
                     </Grid>
@@ -193,11 +189,11 @@
                     <DockPanel Margin="8">
                         <Border DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}">
                             <WrapPanel Orientation="Horizontal">
-                                <StackPanel Margin="0,0,8,0"><TextBlock Text="Area/Group Name" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding AssignTargetArea}" AutomationProperties.Name="Area or group name" Width="150"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
-                                <StackPanel Margin="0,0,8,0"><TextBlock Text="Load Pattern" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding AssignPatternName}" AutomationProperties.Name="Assignment load pattern" Width="130"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
-                                <StackPanel Margin="0,0,8,0"><TextBlock Text="Value (kN/m²)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding AssignAreaValueKpa}" AutomationProperties.Name="Uniform area load in kilopascals" Width="110"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
-                                <CheckBox AutomationProperties.Name="Dry run without changing the model" IsEnabled="{Binding CanEnableLiveWrites}" IsChecked="{Binding DryRunWrites}" Content="Dry-run preview (unchecked = apply)" Margin="0,0,10,0" />
-                                <Button Content="Assign Uniform Area Load" Command="{Binding AssignAreaLoadCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                                <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Area/Group Name" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding AssignTargetArea}" AutomationProperties.Name="Area or group name" Width="150"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
+                                <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Load Pattern" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding AssignPatternName}" AutomationProperties.Name="Assignment load pattern" Width="130"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
+                                <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Value (kN/m²)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding AssignAreaValueKpa}" AutomationProperties.Name="Uniform area load in kilopascals" Width="110"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/></StackPanel>
+                                <CheckBox Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Dry run without changing the model" IsEnabled="{Binding CanEnableLiveWrites}" IsChecked="{Binding DryRunWrites}" Content="Dry-run preview (unchecked = apply)" Margin="0,0,10,0" />
+                                <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Assign Uniform Area Load" Command="{Binding AssignAreaLoadCommand}" />
                             </WrapPanel>
                         </Border>
                         <TextBox Text="{Binding ActiveReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" VerticalScrollBarVisibility="Auto"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
@@ -208,8 +204,8 @@
                 <TabItem Header="Seismic">
                     <DockPanel Margin="8">
                         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                            <Button Content="Extract ETABS Modal &amp; Drifts" Command="{Binding ExtractResultsCommand}" Margin="0,0,8,0"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
-                            <Button Content="Run Multi-Code Seismic Audit" Command="{Binding RunSeismicCheckCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                            <Button Content="Extract ETABS Modal &amp; Drifts" Command="{Binding ExtractResultsCommand}" Margin="0,0,8,0" />
+                            <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Run Multi-Code Seismic Audit" Command="{Binding RunSeismicCheckCommand}" />
                         </WrapPanel>
                         <DataGrid ItemsSource="{Binding SeismicChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
@@ -218,7 +214,7 @@
                 <!-- 7: Modal Analysis -->
                 <TabItem Header="Modal">
                     <DockPanel Margin="8">
-                        <Button DockPanel.Dock="Top" Content="Refresh Modal Participating Mass Ratios" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                        <Button Style="{DynamicResource DashboardPrimaryButton}" DockPanel.Dock="Top" Content="Refresh Modal Participating Mass Ratios" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8" />
                         <DataGrid ItemsSource="{Binding ModalModes}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </DockPanel>
                 </TabItem>
@@ -228,15 +224,15 @@
                     <StackPanel Margin="12">
                         <Border Padding="14" Background="{DynamicResource DashboardSurfaceBrush}">
                             <StackPanel>
-                                <TextBlock Text="IS 1893 (Part 1):2016 Response Spectrum Scale Factor Calculator" FontWeight="SemiBold" Margin="0,0,0,8" />
+                                <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="IS 1893 (Part 1):2016 Response Spectrum Scale Factor Calculator" FontWeight="SemiBold" Margin="0,0,0,8" />
                                 <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                    <StackPanel Margin="0,0,8,0"><TextBlock Text="Zone (II-V)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RsaZone}" Width="90"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Zone (II-V)"/></StackPanel>
-                                    <StackPanel Margin="0,0,8,0"><TextBlock Text="I" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RsaImportance}" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="I"/></StackPanel>
-                                    <StackPanel Margin="0,0,8,0"><TextBlock Text="R" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RsaR}" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="R"/></StackPanel>
-                                    <StackPanel Margin="0,0,10,0"><TextBlock Text="Damping %" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RsaDampingPct}" Width="90"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Damping %"/></StackPanel>
-                                    <Button Content="Compute RSA Scale Factor" Command="{Binding ComputeRsaCommand}"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                                    <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Zone (II-V)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RsaZone}" Width="90"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Zone (II-V)"/></StackPanel>
+                                    <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="I" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RsaImportance}" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="I"/></StackPanel>
+                                    <StackPanel Margin="0,0,8,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="R" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RsaR}" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="R"/></StackPanel>
+                                    <StackPanel Margin="0,0,10,0"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Damping %" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RsaDampingPct}" Width="90"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Damping %"/></StackPanel>
+                                    <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Compute RSA Scale Factor" Command="{Binding ComputeRsaCommand}" />
                                 </WrapPanel>
-                                <TextBlock Text="{Binding RsaOutput}" FontFamily="Consolas" TextWrapping="Wrap" />
+                                <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="{Binding RsaOutput}" FontFamily="Consolas" TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -250,7 +246,7 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Button Grid.Row="0" Content="Extract Story Drifts &amp; Base Reactions (SI)" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                        <Button Style="{DynamicResource DashboardPrimaryButton}" Grid.Row="0" Content="Extract Story Drifts &amp; Base Reactions (SI)" Command="{Binding ExtractResultsCommand}" HorizontalAlignment="Left" Margin="0,0,0,8" />
                         <DataGrid Grid.Row="1" ItemsSource="{Binding StoryDrifts}" AutoGenerateColumns="True" IsReadOnly="True" Margin="0,0,0,8" />
                         <DataGrid Grid.Row="2" ItemsSource="{Binding BaseReactions}" AutoGenerateColumns="True" IsReadOnly="True" />
                     </Grid>
@@ -261,16 +257,16 @@
                     <DockPanel Margin="8">
                         <Border DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}">
                             <WrapPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="b (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccB}" Width="80" ToolTip="Beam width b (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="b (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="D (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccD}" Width="80" ToolTip="Overall depth D (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="D (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="cov (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccCover}" Width="80" ToolTip="Effective cover (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="cov (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="L (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccSpan}" Width="75" ToolTip="Span (m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="L (m)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="fck (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccFck}" Width="80" ToolTip="fck or f'c (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="fck (MPa)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="fy (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccFy}" Width="80" ToolTip="Steel fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="fy (MPa)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="Mu (kN·m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccMu}" Width="90" ToolTip="Factored Mu (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Mu (kN·m)"/></StackPanel>
-                                <StackPanel Margin="0,0,8,6"><TextBlock Text="Vu (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccVu}" Width="85" ToolTip="Factored Vu (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Vu (kN)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="b (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccB}" Width="80" ToolTip="Beam width b (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="b (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="D (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccD}" Width="80" ToolTip="Overall depth D (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="D (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="cov (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccCover}" Width="80" ToolTip="Effective cover (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="cov (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="L (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccSpan}" Width="75" ToolTip="Span (m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="L (m)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="fck (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccFck}" Width="80" ToolTip="fck or f'c (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="fck (MPa)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="fy (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccFy}" Width="80" ToolTip="Steel fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="fy (MPa)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Mu (kN·m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccMu}" Width="90" ToolTip="Factored Mu (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Mu (kN·m)"/></StackPanel>
+                                <StackPanel Margin="0,0,8,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Vu (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding RccVu}" Width="85" ToolTip="Factored Vu (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Vu (kN)"/></StackPanel>
                                 <ComboBox ItemsSource="{Binding BeamSupports}" SelectedItem="{Binding RccSupport}" Width="145" Margin="0,0,10,6" ToolTip="Beam Support Condition"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
-                                <Button Content="Run RCC Beam Check" Command="{Binding RunRccBeamCommand}" Margin="0,0,0,6"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                                <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Run RCC Beam Check" Command="{Binding RunRccBeamCommand}" Margin="0,0,0,6" />
                             </WrapPanel>
                         </Border>
                         <DataGrid ItemsSource="{Binding RccChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
@@ -282,20 +278,20 @@
                     <DockPanel Margin="8">
                         <Border DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}">
                             <WrapPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="D (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelD}" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="D (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="bf (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelBf}" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="bf (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="tf (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelTf}" Width="70"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="tf (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="tw (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelTw}" Width="70"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="tw (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="KLx (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelKlx}" Width="75"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="KLx (m)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="KLy (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelKly}" Width="75"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="KLy (m)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="Fy (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelFy}" Width="75" ToolTip="Yield strength Fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Fy (MPa)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="E (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelE}" Width="85" ToolTip="Elastic modulus E (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="E (MPa)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="T (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelT}" Width="70" ToolTip="Factored tension (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="T (kN)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="P (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelP}" Width="70" ToolTip="Factored compression (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="P (kN)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="V (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelV}" Width="70" ToolTip="Factored shear (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="V (kN)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="Mx (kN·m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelMx}" Width="80" ToolTip="Major axis moment Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Mx (kN·m)"/></StackPanel>
-                                <StackPanel Margin="0,0,10,6"><TextBlock Text="My (kN·m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelMy}" Width="80" ToolTip="Minor axis moment My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="My (kN·m)"/></StackPanel>
-                                <Button Content="Run Steel I-Section Check" Command="{Binding RunSteelCheckCommand}" Margin="0,0,0,6"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="D (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelD}" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="D (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="bf (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelBf}" Width="80"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="bf (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="tf (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelTf}" Width="70"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="tf (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="tw (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelTw}" Width="70"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="tw (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="KLx (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelKlx}" Width="75"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="KLx (m)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="KLy (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelKly}" Width="75"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="KLy (m)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Fy (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelFy}" Width="75" ToolTip="Yield strength Fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Fy (MPa)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="E (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelE}" Width="85" ToolTip="Elastic modulus E (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="E (MPa)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="T (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelT}" Width="70" ToolTip="Factored tension (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="T (kN)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="P (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelP}" Width="70" ToolTip="Factored compression (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="P (kN)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="V (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelV}" Width="70" ToolTip="Factored shear (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="V (kN)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Mx (kN·m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelMx}" Width="80" ToolTip="Major axis moment Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Mx (kN·m)"/></StackPanel>
+                                <StackPanel Margin="0,0,10,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="My (kN·m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding SteelMy}" Width="80" ToolTip="Minor axis moment My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="My (kN·m)"/></StackPanel>
+                                <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Run Steel I-Section Check" Command="{Binding RunSteelCheckCommand}" Margin="0,0,0,6" />
                             </WrapPanel>
                         </Border>
                         <DataGrid ItemsSource="{Binding SteelChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
@@ -307,22 +303,22 @@
                     <DockPanel Margin="8">
                         <Border DockPanel.Dock="Top" Padding="12" Margin="0,0,0,10" Background="{DynamicResource DashboardSurfaceBrush}">
                             <WrapPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="L (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndL}" Width="75"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="L (m)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="B (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndB}" Width="75"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="B (m)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="H (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndH}" Width="72" ToolTip="Footing thickness H (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="H (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="cov (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndCover}" Width="72" ToolTip="Effective cover (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="cov (mm)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="Col (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndCol}" Width="68" ToolTip="Square column dimension (m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Col (m)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="fck (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndFck}" Width="72" ToolTip="Concrete strength fck/f'c (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="fck (MPa)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="fy (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndFy}" Width="72" ToolTip="Rebar fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="fy (MPa)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="SBC (kPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndSbc}" Width="80" ToolTip="Allowable net bearing (kPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="SBC (kPa)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="P_s (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndPserv}" Width="78" ToolTip="Service axial load (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="P_s (kN)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="Mx_s" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndMxServ}" Width="64" ToolTip="Service Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Mx_s"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="My_s" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndMyServ}" Width="64" ToolTip="Service My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="My_s"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="P_u (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndPult}" Width="78" ToolTip="Factored axial load (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="P_u (kN)"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="Mx_u" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndMxUlt}" Width="64" ToolTip="Factored Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Mx_u"/></StackPanel>
-                                <StackPanel Margin="0,0,6,6"><TextBlock Text="My_u" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndMyUlt}" Width="64" ToolTip="Factored My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="My_u"/></StackPanel>
-                                <StackPanel Margin="0,0,10,6"><TextBlock Text="ks (kN/m³)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndKs}" Width="86" ToolTip="Subgrade modulus ks (optional)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="ks (kN/m³)"/></StackPanel>
-                                <Button Content="Run Footing Check" Command="{Binding RunFootingCheckCommand}" Margin="0,0,0,6"  Background="{DynamicResource DashboardPrimaryBrush}" Foreground="{DynamicResource DashboardPrimaryTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="L (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndL}" Width="75"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="L (m)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="B (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndB}" Width="75"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="B (m)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="H (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndH}" Width="72" ToolTip="Footing thickness H (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="H (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="cov (mm)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndCover}" Width="72" ToolTip="Effective cover (mm)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="cov (mm)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Col (m)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndCol}" Width="68" ToolTip="Square column dimension (m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Col (m)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="fck (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndFck}" Width="72" ToolTip="Concrete strength fck/f'c (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="fck (MPa)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="fy (MPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndFy}" Width="72" ToolTip="Rebar fy (MPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="fy (MPa)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="SBC (kPa)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndSbc}" Width="80" ToolTip="Allowable net bearing (kPa)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="SBC (kPa)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="P_s (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndPserv}" Width="78" ToolTip="Service axial load (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="P_s (kN)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Mx_s" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndMxServ}" Width="64" ToolTip="Service Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Mx_s"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="My_s" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndMyServ}" Width="64" ToolTip="Service My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="My_s"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="P_u (kN)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndPult}" Width="78" ToolTip="Factored axial load (kN)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="P_u (kN)"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Mx_u" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndMxUlt}" Width="64" ToolTip="Factored Mx (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Mx_u"/></StackPanel>
+                                <StackPanel Margin="0,0,6,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="My_u" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndMyUlt}" Width="64" ToolTip="Factored My (kN·m)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="My_u"/></StackPanel>
+                                <StackPanel Margin="0,0,10,6"><TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="ks (kN/m³)" FontSize="11" TextWrapping="Wrap"/><TextBox Text="{Binding FndKs}" Width="86" ToolTip="Subgrade modulus ks (optional)"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="ks (kN/m³)"/></StackPanel>
+                                <Button Style="{DynamicResource DashboardPrimaryButton}" Content="Run Footing Check" Command="{Binding RunFootingCheckCommand}" Margin="0,0,0,6" />
                             </WrapPanel>
                         </Border>
                         <DataGrid ItemsSource="{Binding FoundationChecks}" AutoGenerateColumns="True" IsReadOnly="True" />
@@ -337,13 +333,13 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                            <TextBlock DockPanel.Dock="Top" Text="Latest Engineering Calculation Report (Markdown)" FontWeight="SemiBold" Margin="0,0,0,4" />
+                            <TextBlock Foreground="{DynamicResource DashboardTextBrush}" DockPanel.Dock="Top" Text="Latest Engineering Calculation Report (Markdown)" FontWeight="SemiBold" Margin="0,0,0,4" />
                             <TextBox Text="{Binding ActiveReportMarkdown}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="12" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
                         </DockPanel>
                         <DockPanel Grid.Row="1">
                             <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4">
-                                <TextBlock Text="Operation Audit Trail" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <Button Content="Refresh Audit Log" Command="{Binding RefreshAuditCommand}"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}" BorderBrush="{DynamicResource DashboardBorderBrush}"/>
+                                <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="Operation Audit Trail" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <Button Content="Refresh Audit Log" Command="{Binding RefreshAuditCommand}" />
                             </StackPanel>
                             <DataGrid ItemsSource="{Binding AuditEntries}" AutoGenerateColumns="True" IsReadOnly="True" />
                         </DockPanel>
@@ -355,7 +351,7 @@
                     <StackPanel Margin="12">
                         <Border Padding="14" Background="{DynamicResource DashboardSurfaceBrush}">
                             <StackPanel>
-                                <TextBlock Text="OptiStruct ETABS MCP Server (Standalone — Zero WPF Dependency)" FontWeight="SemiBold" FontSize="16" Margin="0,0,0,8" />
+                                <TextBlock Foreground="{DynamicResource DashboardTextBrush}" Text="OptiStruct ETABS MCP Server (Standalone — Zero WPF Dependency)" FontWeight="SemiBold" FontSize="16" Margin="0,0,0,8" />
                                 <TextBlock Text="The MCP server (optistruct-etabs-mcp.exe) runs completely independently of this WPF dashboard, sharing OptiStruct.Core, OptiStruct.Application, OptiStruct.Engineering, and OptiStruct.Etabs. All modifying tools support dry_run previews and write to the unified audit log." TextWrapping="Wrap" Margin="0,0,0,12"  Foreground="{DynamicResource DashboardTextBrush}"/>
                                 <TextBox Text="{Binding McpConfigSnippet, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" FontSize="12" Height="160"  Background="{DynamicResource DashboardSurfaceBrush}" Foreground="{DynamicResource DashboardTextBrush}"/>
                             </StackPanel>
@@ -369,7 +365,7 @@
         <Border Grid.Row="3" Padding="14,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DashboardBorderBrush}">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="Preliminary engineering checks only • Verify model, assumptions and results independently." FontSize="11" TextWrapping="Wrap"  Foreground="{DynamicResource DashboardTextBrush}"/>
-                <TextBlock AutomationProperties.Name="Operation status" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusMessage}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock Foreground="{DynamicResource DashboardTextBrush}" AutomationProperties.Name="Operation status" AutomationProperties.LiveSetting="Polite" Text="{Binding StatusMessage}" FontSize="12" TextWrapping="Wrap" />
             </DockPanel>
         </Border>
     </Grid>

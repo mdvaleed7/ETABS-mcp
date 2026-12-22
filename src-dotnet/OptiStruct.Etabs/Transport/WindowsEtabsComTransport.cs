@@ -40,6 +40,7 @@ public sealed class WindowsEtabsComTransport : ICsiComTransport
     private readonly object _sync = new();
     private object? _etabsObject;
     private object? _sapModel;
+    private Type? _sapModelContract;
     private bool _ownsComHandle;
     private string _hostMode = "Disconnected";
 
@@ -72,12 +73,20 @@ public sealed class WindowsEtabsComTransport : ICsiComTransport
     }
 
     public void AttachInProcessSapModel(object sapModel, string hostMode = "NativeCsiPlugin")
+        => AttachInProcessSapModel(sapModel, null, hostMode);
+
+    // Native CSI entry passes its exact imported interface type. The vendor runtime class may
+    // implement all members explicitly and therefore cannot be used for late-bound reflection.
+    public void AttachInProcessSapModel(object sapModel, Type? contract, string hostMode = "NativeCsiPlugin")
     {
         ArgumentNullException.ThrowIfNull(sapModel);
+        if (contract is not null && (!contract.IsInterface || !contract.IsInstanceOfType(sapModel)))
+            throw new ArgumentException("Supplied CSI model does not implement the requested interface contract.", nameof(contract));
         lock (_sync)
         {
             DetachInternal();
             _sapModel = sapModel;
+            _sapModelContract = contract;
             _ownsComHandle = false; // Host ETABS owns the SapModel lifetime!
             _hostMode = hostMode;
         }
@@ -252,18 +261,9 @@ public sealed class WindowsEtabsComTransport : ICsiComTransport
             if (_sapModel is null)
                 throw new InvalidOperationException("Not connected to ETABS. Connect first.");
 
-            object target = _sapModel;
-            if (!string.IsNullOrWhiteSpace(interfacePath))
-            {
-                foreach (string seg in interfacePath.Split('.'))
-                {
-                    if (!SafeSegment.IsMatch(seg))
-                        throw new ArgumentException($"Invalid ETABS interface segment '{seg}'.");
-                    target = target.GetType().InvokeMember(seg, BindingFlags.GetProperty, null, target, null)
-                        ?? throw new InvalidOperationException($"SapModel.{seg} returned null.");
-                }
-            }
-
+            var (target, contract) = ResolveTarget(interfacePath);
+            if (contract is not null)
+                return InvokeTyped(contract, target, methodName, args);
             if (byRefIndices is { Length: > 0 } && args.Length > 0)
             {
                 var mods = new ParameterModifier(args.Length);
@@ -276,6 +276,67 @@ public sealed class WindowsEtabsComTransport : ICsiComTransport
         }
     }
 
+    private (object Target, Type? Contract) ResolveTarget(string interfacePath)
+    {
+        object target = _sapModel ?? throw new InvalidOperationException("Not connected to ETABS.");
+        Type? contract = _sapModelContract;
+        if (!string.IsNullOrWhiteSpace(interfacePath))
+        {
+            foreach (string seg in interfacePath.Split('.'))
+            {
+                if (!SafeSegment.IsMatch(seg))
+                    throw new ArgumentException($"Invalid ETABS interface segment '{seg}'.");
+                if (contract is null)
+                    target = target.GetType().InvokeMember(seg, BindingFlags.GetProperty, null, target, null)
+                        ?? throw new InvalidOperationException($"SapModel.{seg} returned null.");
+                else
+                {
+                    var property = contract.GetProperty(seg, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)
+                        ?? throw new MissingMemberException(contract.FullName, seg);
+                    target = property.GetValue(target) ?? throw new InvalidOperationException($"SapModel.{seg} returned null.");
+                    contract = property.PropertyType;
+                    if (!contract.IsInterface || !contract.IsInstanceOfType(target))
+                        throw new InvalidOperationException($"SapModel.{seg} returned an incompatible typed interface.");
+                }
+            }
+        }
+        return (target, contract);
+    }
+
+    private static object? InvokeTyped(Type contract, object target, string methodName, object?[] args)
+    {
+        var named = contract.GetMethods().Where(m => m.Name.Equals(methodName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var matches = named.Where(m => m.GetParameters().Length == args.Length).ToArray();
+        if (matches.Length == 0)
+            matches = named.Where(m => m.GetParameters().Length > args.Length && m.GetParameters().Skip(args.Length)
+                .All(p => p.IsOptional && p.HasDefaultValue && !p.ParameterType.IsByRef)).ToArray();
+        if (matches.Length == 0) throw new MissingMethodException(contract.FullName, methodName);
+        if (matches.Length != 1) throw new AmbiguousMatchException($"{contract.Name}.{methodName} has multiple signatures for {args.Length} parameters.");
+        var method = matches[0];
+        var parameters = method.GetParameters();
+        var values = new object?[parameters.Length];
+        Array.Copy(args, values, args.Length);
+        for (int i = args.Length; i < values.Length; i++) values[i] = parameters[i].DefaultValue;
+        for (int i = 0; i < values.Length; i++)
+        {
+            var type = parameters[i].ParameterType;
+            if (type.IsByRef) type = type.GetElementType()!;
+            if (type.IsEnum && values[i] is object number && !type.IsInstanceOfType(number))
+                values[i] = Enum.ToObject(type, number);
+        }
+        // Never fall back or retry a call once issued (particularly for modifying methods).
+        object? result;
+        try { result = method.Invoke(target, values); }
+        catch (TargetInvocationException e) when (e.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e.InnerException).Throw();
+            throw;
+        }
+        for (int i = 0; i < args.Length; i++)
+            if (parameters[i].ParameterType.IsByRef) args[i] = values[i];
+        return result;
+    }
+
     public bool HasMethod(string interfacePath, string methodName)
     {
         if (string.IsNullOrWhiteSpace(methodName) || !SafeSegment.IsMatch(methodName)) return false;
@@ -284,16 +345,9 @@ public sealed class WindowsEtabsComTransport : ICsiComTransport
             if (_sapModel is null) return false;
             try
             {
-                object target = _sapModel;
-                if (!string.IsNullOrWhiteSpace(interfacePath))
-                {
-                    foreach (string seg in interfacePath.Split('.'))
-                    {
-                        if (!SafeSegment.IsMatch(seg)) return false;
-                        target = target.GetType().InvokeMember(seg, BindingFlags.GetProperty, null, target, null)!;
-                        if (target is null) return false;
-                    }
-                }
+                var (target, contract) = ResolveTarget(interfacePath);
+                if (contract is not null)
+                    return contract.GetMethods().Any(m => m.Name.Equals(methodName, StringComparison.OrdinalIgnoreCase));
                 if (target.GetType().GetMethod(methodName, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase) is not null)
                     return true;
                 if (OperatingSystem.IsWindows() && Marshal.IsComObject(target))
@@ -344,6 +398,7 @@ public sealed class WindowsEtabsComTransport : ICsiComTransport
                 Marshal.ReleaseComObject(_etabsObject);
         }
         _sapModel = null;
+        _sapModelContract = null;
         _etabsObject = null;
         _ownsComHandle = false;
         _hostMode = "Disconnected";

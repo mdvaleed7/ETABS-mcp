@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><PlatformTarget>x64</PlatformTarget><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
+ <ItemGroup><ProjectReference Include="../../src-dotnet/OptiStruct.Etabs/OptiStruct.Etabs.csproj"/>
+ <Reference Include="ETABSv1"><HintPath>$(EtabsApiPath)</HintPath><Private>true</Private></Reference></ItemGroup>
+</Project>

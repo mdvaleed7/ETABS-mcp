@@ -207,6 +207,8 @@ public sealed class DashboardViewModel : ObservableObject
     public int JointCount { get => _jointCount; set => SetProperty(ref _jointCount, value); }
     public int FrameCount { get => _frameCount; set => SetProperty(ref _frameCount, value); }
     public int AreaCount { get => _areaCount; set => SetProperty(ref _areaCount, value); }
+    public string InventoryText => HasCurrentSnapshot ? $"{StoryCount} St | {GridCount} Gr" : "Unavailable";
+    public string InventoryDetails => HasCurrentSnapshot ? $"{JointCount} J | {FrameCount} F | {AreaCount} A" : "No verified counts";
     public string StatusMessage { get => _statusMessage; set => SetProperty(ref _statusMessage, value); }
     public bool DryRunWrites
     {
@@ -217,7 +219,7 @@ public sealed class DashboardViewModel : ObservableObject
     public bool HasCurrentSnapshot
     {
         get => _hasCurrentSnapshot;
-        private set { if (SetProperty(ref _hasCurrentSnapshot, value)) NotifyModelCommands(); }
+        private set { if (SetProperty(ref _hasCurrentSnapshot, value)) { NotifyModelCommands(); RaisePropertyChanged(nameof(InventoryText)); RaisePropertyChanged(nameof(InventoryDetails)); } }
     }
 
     public bool CanEnableLiveWrites => HasCurrentSnapshot && !_modelLocked && !string.IsNullOrWhiteSpace(ActiveModelPath);
@@ -345,6 +347,14 @@ public sealed class DashboardViewModel : ObservableObject
         ApplyConnectionInfo(snap.Summary.Connection);
         if (!snap.Summary.Connection.IsConnected)
             throw new InvalidOperationException("ETABS model is not connected.");
+        if (snap.Summary.Warnings.Count != 0)
+        {
+            // The legacy gateway records warnings alongside fallback values. Do not
+            // display those fallback zeros or present a partial snapshot as current.
+            StatusMessage = $"Model snapshot unavailable ({snap.Summary.Warnings.Count} read warning(s)). Live writes disabled. {string.Join(" | ", snap.Summary.Warnings.Take(3))}";
+            RefreshAuditLog();
+            return;
+        }
         StoryCount = snap.Summary.StoryCount;
         GridCount = snap.Summary.GridSystemCount;
         JointCount = snap.Summary.JointCount;
@@ -362,8 +372,7 @@ public sealed class DashboardViewModel : ObservableObject
         Replace(LoadCombos, snap.LoadCombos);
 
         HasCurrentSnapshot = true;
-        string warnSuffix = snap.Summary.Warnings.Count > 0 ? $" ({snap.Summary.Warnings.Count} read warning(s); inventory may be incomplete)" : "";
-        StatusMessage = $"Model refreshed: {snap.Summary.Connection.ModelName} ({StoryCount} stories, {FrameCount} frames, {AreaCount} areas){warnSuffix}.";
+        StatusMessage = $"Model refreshed: {snap.Summary.Connection.ModelName} ({StoryCount} stories, {FrameCount} frames, {AreaCount} areas).";
         RefreshAuditLog();
     }
 

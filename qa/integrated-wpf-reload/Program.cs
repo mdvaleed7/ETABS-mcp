@@ -38,7 +38,7 @@ static class Program
                 var a=ctx.LoadFromAssemblyPath(Path.Combine(dir,"OptiStruct.Desktop.dll"));
                 Assert(!a.GetReferencedAssemblies().Any(n=>n.Name!.StartsWith("Wpf.Ui")),"Unsafe dependency");
                 var registration=a.GetType("OptiStruct.Desktop.Infrastructure.ServiceRegistration",true)!;
-                using var provider=(IDisposable)registration.GetMethod("BuildServiceProvider")!.Invoke(null,new object?[]{null,"Offline mock host"})!;
+                using var provider=(IDisposable)registration.GetMethod("BuildServiceProvider")!.Invoke(null,new object?[]{null,"Offline mock host",null})!;
                 var vm=(provider as IServiceProvider)!.GetService(a.GetType("OptiStruct.Desktop.ViewModels.DashboardViewModel",true)!)!;
                 var w=(Window)Activator.CreateInstance(a.GetType("OptiStruct.Desktop.Views.DashboardWindow",true)!,vm)!;
                 w.WindowStartupLocation=WindowStartupLocation.Manual; w.Left=SystemParameters.VirtualScreenLeft-4000; w.Top=SystemParameters.VirtualScreenTop-4000;
@@ -49,6 +49,19 @@ static class Program
                 var theme=(CheckBox)((FrameworkElement)w.Content).FindName("ThemeToggle");
                 Assert(theme.IsChecked==true,"Default dark theme missing.");
                 var original=w.Resources["DashboardBackgroundBrush"];
+                Assert(Descendants<TextBlock>(w).Any(t=>t.Text=="Stories (SI: meters" + ")" && Equals(t.Foreground,w.Resources["DashboardTextBrush"])),"Dark headings must use theme foreground");
+                Assert(Equals(theme.Foreground,w.Resources["DashboardTextBrush"]),"Dark theme checkbox contrast missing");
+                var qa=Descendants<Button>(w).Single(x=>Equals(x.Content,"Run QA"));
+                Assert(!qa.IsEnabled,"Offline QA must be disabled.");
+                Assert(Equals(qa.Foreground,w.Resources["DashboardMutedTextBrush"]),"Disabled button foreground contrast missing.");
+                if(cycle==1 && args.Length>1){
+                    w.Width=1100;w.Height=740;w.UpdateLayout();
+                    var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)w.ActualWidth,(int)w.ActualHeight,96,96,PixelFormats.Pbgra32);
+                    bitmap.Render((UIElement)w.Content);
+                    var png=new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+                    using var file=File.Create(args[1]);png.Save(file);
+                }
                 theme.IsChecked=false;Drain(); Assert(!Equals(original,w.Resources["DashboardBackgroundBrush"]),"Theme didn't change.");
                 theme.IsChecked=true;Drain();
                 for(int j=0;j<tabs.Items.Count;j++)
@@ -66,3 +79,4 @@ static class Program
         catch(Exception e){Console.Error.WriteLine(e);return 1;}
     }
 }
+

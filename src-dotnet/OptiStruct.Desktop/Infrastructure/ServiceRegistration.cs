@@ -11,7 +11,7 @@ namespace OptiStruct.Desktop.Infrastructure;
 
 public static class ServiceRegistration
 {
-    public static ServiceProvider BuildServiceProvider(object? inProcessSapModel = null, string hostMode = "StandaloneDesktop")
+    public static ServiceProvider BuildServiceProvider(object? inProcessSapModel = null, string hostMode = "StandaloneDesktop", Type? sapModelContract = null)
     {
         var services = new ServiceCollection();
 
@@ -24,7 +24,7 @@ public static class ServiceRegistration
         {
             var transport = new WindowsEtabsComTransport();
             if (inProcessSapModel is not null)
-                transport.AttachInProcessSapModel(inProcessSapModel, hostMode);
+                transport.AttachInProcessSapModel(inProcessSapModel, sapModelContract, hostMode);
             return transport;
         });
         services.AddSingleton<IEtabsGateway, EtabsApiGateway>();

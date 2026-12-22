@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Controls.Primitives;
+using System.Windows.Markup;
 
 namespace OptiStruct.Desktop.Infrastructure;
 
@@ -21,27 +23,23 @@ public static class FluentThemeInjector
         root.Resources["DashboardBorderBrush"] = highContrast ? SystemColors.WindowTextBrush : CreateBrush(dark ? "#8492A6" : "#5D6B7C");
         root.Resources["DashboardPrimaryBrush"] = highContrast ? SystemColors.ControlBrush : CreateBrush(dark ? "#86BAFF" : "#245DAA");
         root.Resources["DashboardPrimaryTextBrush"] = highContrast ? SystemColors.ControlTextBrush : CreateBrush(dark ? "#0D2444" : "#FFFFFF");
-        // Controls with native chrome use the OS palette for readable default hover/selection states.
-        // Text and panel backgrounds use the dashboard palette.
+        root.Resources["DashboardMutedTextBrush"] = highContrast ? SystemColors.GrayTextBrush : CreateBrush(dark ? "#B7C2D1" : "#5A6574");
+        root.Resources["DashboardDisabledBrush"] = highContrast ? SystemColors.ControlBrush : CreateBrush(dark ? "#353D4A" : "#E2E7ED");
+        root.Resources["DashboardSelectionBrush"] = highContrast ? SystemColors.HighlightBrush : CreateBrush(dark ? "#345884" : "#D8E9FF");
+        root.Resources["DashboardSelectionTextBrush"] = highContrast ? SystemColors.HighlightTextBrush : CreateBrush(dark ? "#FFFFFF" : "#18293E");
         root.SetResourceReference(Control.BackgroundProperty, "DashboardBackgroundBrush");
         root.SetResourceReference(Control.ForegroundProperty, "DashboardTextBrush");
         root.SetResourceReference(TextElement.ForegroundProperty, "DashboardTextBrush");
-        // Respect the OS palette inside native controls rather than applying a global TextBlock
-        // style that would override selected rows' and cells' own foreground.
-        var combo = new Style(typeof(ComboBox));
-        combo.Setters.Add(new Setter(Control.ForegroundProperty, SystemColors.ControlTextBrush));
-        combo.Setters.Add(new Setter(Control.BackgroundProperty, SystemColors.WindowBrush));
-        root.Resources[typeof(ComboBox)] = combo;
-        var grid = new Style(typeof(DataGrid));
-        grid.Setters.Add(new Setter(Control.ForegroundProperty, SystemColors.ControlTextBrush));
-        grid.Setters.Add(new Setter(Control.BackgroundProperty, SystemColors.WindowBrush));
-        root.Resources[typeof(DataGrid)] = grid;
-        var tab = new Style(typeof(TabControl));
-        tab.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("DashboardBackgroundBrush")));
-        root.Resources[typeof(TabControl)] = tab;
-        var list = new Style(typeof(ListBox));
-        list.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("DashboardTextBrush")));
-        root.Resources[typeof(ListBox)] = list;
+
+        // Embedded immutable styles are shared only within this window. Recolor by changing
+        // palette entries rather than remaking templates or affecting the vendor host.
+        if (root.Resources.Contains("DashboardPrimaryButton")) return;
+        using var stream = typeof(FluentThemeInjector).Assembly.GetManifestResourceStream("OptiStruct.DashboardStyles.xaml")
+            ?? throw new InvalidOperationException("Embedded dashboard styles missing.");
+        using var reader = System.Xml.XmlReader.Create(stream, new System.Xml.XmlReaderSettings
+            { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+        var styles = (ResourceDictionary)XamlReader.Load(reader);
+        root.Resources.MergedDictionaries.Add(styles);
     }
 
     private static Brush CreateBrush(string color)

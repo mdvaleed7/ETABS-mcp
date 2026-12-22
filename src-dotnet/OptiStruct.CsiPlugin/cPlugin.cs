@@ -55,7 +55,8 @@ public sealed class cPlugin : cPluginContract
 
             services = ServiceRegistration.BuildServiceProvider(
                 inProcessSapModel: SapModel,
-                hostMode: "NativeCsiPlugin");
+                hostMode: "NativeCsiPlugin",
+                sapModelContract: typeof(cSapModel));
 
             var window = services.GetRequiredService<DashboardWindow>();
             window.Closed += (_, _) =>

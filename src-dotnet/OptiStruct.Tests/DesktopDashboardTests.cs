@@ -42,6 +42,8 @@ public class DesktopDashboardTests
         Assert.False(vm.CanEnableLiveWrites);
         Assert.True(vm.DryRunWrites);
         Assert.Equal(0, vm.JointCount);
+        Assert.Equal("Unavailable", vm.InventoryText);
+        Assert.Equal("No verified counts", vm.InventoryDetails);
         Assert.Equal("Not queried", vm.AnalysisStatusSummary);
         Assert.Equal("", vm.ActiveModelPath);
         Assert.False(vm.AssignAreaLoadCommand.CanExecute(null));
@@ -69,4 +71,25 @@ public class DesktopDashboardTests
         Assert.Equal("# No current model report", vm.ActiveReportMarkdown);
         Assert.DoesNotContain(transport.Calls, c => c.Method == "ApplicationExit");
     }
+    [Fact]
+    public async Task Partial_snapshot_warning_hides_fallback_counts_and_disarms_writes()
+    {
+        var transport = new MockCsiComTransport();
+        var audit = new AuditLogger();
+        using var gateway = new EtabsApiGateway(transport, audit);
+        var vm = new DashboardViewModel(new OptiStructWorkspaceService(gateway, audit));
+        await vm.InitializeIfConnectedAsync();
+        Assert.True(vm.HasCurrentSnapshot);
+        transport.Handlers["PointObj.Count"] = _ => throw new InvalidOperationException("Seeded missing count");
+        await vm.InitializeIfConnectedAsync();
+        Assert.False(vm.HasCurrentSnapshot);
+        Assert.False(vm.CanEnableLiveWrites);
+        Assert.Equal("Unavailable", vm.InventoryText);
+        Assert.Equal("No verified counts", vm.InventoryDetails);
+        Assert.Equal("Not queried", vm.AnalysisStatusSummary);
+        Assert.Empty(vm.Stories);
+        Assert.Contains("Seeded missing count", vm.StatusMessage);
+        Assert.False(vm.AssignAreaLoadCommand.CanExecute(null));
+    }
 }
+
