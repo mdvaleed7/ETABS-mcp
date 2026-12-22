@@ -19,7 +19,7 @@ bool wantHelp = args.Any(a => a.Equals("--help", StringComparison.OrdinalIgnoreC
 
 if (wantHelp)
 {
-    Console.WriteLine("safe-mcp (.NET 8) — Native C# CSI SAFE Slab & Foundation MCP Server & Installer");
+    Console.WriteLine("safe-mcp (.NET 10) — Native C# CSI SAFE Slab & Foundation MCP Server & Installer");
     Console.WriteLine("  (no args, piped stdin)   Run CSI SAFE MCP JSON-RPC 2.0 server over stdio");
     Console.WriteLine("  (double-click / --install) Launch interactive installer for Claude, Codex, Gemini, Antigravity & Cursor");
     Console.WriteLine("  --install --all          Install binary to %LOCALAPPDATA%\\CSI-SAFE-MCP and register 'csi-safe' in all clients");

@@ -31,7 +31,7 @@ public sealed record McpInstallerProfile(
 {
     public static readonly McpInstallerProfile Etabs = new(
         ServerKey: "etabs",
-        DisplayTitle: "ETABS-MCP (.NET 8) — Native C# CSI ETABS MCP Server & Installer",
+        DisplayTitle: "ETABS-MCP (.NET 10) — Native C# CSI ETABS MCP Server & Installer",
         ProductDisplayName: "CSI ETABS (v22/v23/v24)",
         InstallFolderName: "ETABS-MCP",
         ExecutableBaseName: "etabs-mcp",
@@ -40,7 +40,7 @@ public sealed record McpInstallerProfile(
 
     public static readonly McpInstallerProfile Safe = new(
         ServerKey: "csi-safe",
-        DisplayTitle: "SAFE-MCP (.NET 8) — Native C# CSI SAFE Slab & Foundation MCP Server & Installer",
+        DisplayTitle: "SAFE-MCP (.NET 10) — Native C# CSI SAFE Slab & Foundation MCP Server & Installer",
         ProductDisplayName: "CSI SAFE (v20–v24)",
         InstallFolderName: "CSI-SAFE-MCP",
         ExecutableBaseName: "safe-mcp",

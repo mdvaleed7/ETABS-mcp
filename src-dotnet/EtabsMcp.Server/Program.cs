@@ -22,7 +22,7 @@ bool wantHelp = args.Any(a => a.Equals("--help", StringComparison.OrdinalIgnoreC
 
 if (wantHelp)
 {
-    Console.WriteLine($"{profile.ExecutableBaseName} (.NET 8) — {profile.DisplayTitle}");
+    Console.WriteLine($"{profile.ExecutableBaseName} (.NET 10) — {profile.DisplayTitle}");
     Console.WriteLine("  (no args, piped stdin)   Run MCP JSON-RPC 2.0 server over stdio");
     Console.WriteLine("  --write-model-copy PATH    Permit model writes only in a manually opened *.mcp-copy.edb/.fdb.");
     Console.WriteLine("  --plugin-workspace PATH    Allow scaffolding into new folders in a dedicated workspace.");

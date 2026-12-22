@@ -1,6 +1,6 @@
 # OptiStruct ETABS (Native CSI Plugin + WPF-UI Dashboard + Engineering Libraries + MCP)
 
-Zero-dependency native **C# (.NET 8)** platform combining:
+Native **C#** platform combining out-of-process **.NET 10** MCP executables and **.NET 8** CSI-hosted plugins:
 1. **Native CSI ETABS Plugin (`OptiStruct.CsiPlugin`)** implementing verified `ETABSv1.cPluginContract` (x64, `Private=False`, configurable `EtabsApiPath` for ETABS 22.7 / 23 / 24).
 2. **WPF-UI 4.3.0 MVVM Engineering Dashboard (`OptiStruct.Desktop`)** with 15 modular views, Light/Dark themes, and zero API/math logic in code-behind.
 3. **Independent Structural Engineering Libraries (`OptiStruct.Core`, `OptiStruct.Engineering`)** covering RCC, Steel, Foundation, Seismic, Structural QA, and numerical mechanics across strictly isolated **IS/BIS**, **ACI/AISC**, and **Eurocode** standards.
@@ -65,4 +65,4 @@ dotnet publish src-dotnet/SafeMcp.Server/SafeMcp.Server.csproj -c Release -r win
 
 ## Prerequisites
 - **Windows x64** with **CSI ETABS (v22–v24)** and/or **CSI SAFE (v20–v24)** installed for live COM automation
-- **.NET 8 SDK** (only needed to build from source; published single-file `.exe` binaries are self-contained)
+- **.NET 10 SDK** to build MCP servers from source; **.NET 8 SDK** remains for vendor-compatible CSI native plugin templates. Published single-file MCP executables are self-contained.
