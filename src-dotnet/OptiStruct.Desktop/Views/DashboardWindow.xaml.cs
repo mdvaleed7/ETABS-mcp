@@ -2,24 +2,36 @@ using System.Windows;
 using System.Windows.Threading;
 using OptiStruct.Desktop.Infrastructure;
 using OptiStruct.Desktop.ViewModels;
-using Wpf.Ui.Appearance;
-using Wpf.Ui.Controls;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Xml;
 
 namespace OptiStruct.Desktop.Views;
 
 /// <summary>
 /// Thin MVVM View shell — contains zero ETABS API calls and zero engineering calculations.
 /// </summary>
-public partial class DashboardWindow : FluentWindow
+public class DashboardWindow : Window
 {
     private readonly DashboardViewModel _viewModel;
-    private bool _initializing = true;
+    private readonly CheckBox ThemeToggle;
 
     public DashboardWindow(DashboardViewModel viewModel)
     {
         _viewModel = viewModel;
-        FluentThemeInjector.ApplyToWindow(this, ApplicationTheme.Dark);
-        InitializeComponent();
+        Title = "OptiStruct ETABS - Structural Engineering Dashboard";
+        Width = 1180; Height = 800; MinWidth = 600; MinHeight = 380;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        FluentThemeInjector.ApplyToWindow(this, true);
+        using var stream = typeof(DashboardWindow).Assembly.GetManifestResourceStream("OptiStruct.Dashboard.xaml")
+            ?? throw new InvalidOperationException("Embedded dashboard layout missing.");
+        using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+        // Trusted embedded layout only; no global BAML/pack URI assembly resolution.
+        var layout = (Grid)XamlReader.Load(reader);
+        Content = layout;
+        ThemeToggle = (CheckBox)layout.FindName("ThemeToggle");
+        ThemeToggle.Checked += OnThemeToggled;
+        ThemeToggle.Unchecked += OnThemeToggled;
         DataContext = _viewModel;
         Rect workArea = SystemParameters.WorkArea;
         if (workArea.Width > 0 && workArea.Height > 0)
@@ -27,7 +39,6 @@ public partial class DashboardWindow : FluentWindow
             Width = Math.Min(Width, Math.Max(MinWidth, workArea.Width - 24));
             Height = Math.Min(Height, Math.Max(MinHeight, workArea.Height - 24));
         }
-        _initializing = false;
 
         Loaded += async (_, _) =>
         {
@@ -39,8 +50,6 @@ public partial class DashboardWindow : FluentWindow
 
     private void OnThemeToggled(object sender, RoutedEventArgs e)
     {
-        if (_initializing) return;
-        var theme = ThemeToggle.IsChecked == true ? ApplicationTheme.Dark : ApplicationTheme.Light;
-        FluentThemeInjector.ApplyToWindow(this, theme);
+        FluentThemeInjector.ApplyToWindow(this, ThemeToggle.IsChecked == true);
     }
 }

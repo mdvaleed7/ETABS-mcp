@@ -5,7 +5,7 @@ Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_
 ## 1. Repository Role & Architecture
 - **Role:** 100% native **C# (.NET 8)** **OptiStruct ETABS** platform (`OptiStruct.ETABS.sln`, 11 projects) integrating:
   - `OptiStruct.Core`, `OptiStruct.Engineering`, `OptiStruct.Application`, `OptiStruct.Etabs` (shared, UI-independent core/engineering/gateway/audit layers).
-  - `OptiStruct.Desktop` (`net8.0-windows`, `WPF-UI 4.3.0` MVVM dashboard with 15 modules).
+  - `OptiStruct.Desktop` (`net8.0-windows`, `framework WPF` MVVM dashboard with 15 modules).
   - `OptiStruct.CsiPlugin` (`net8.0-windows`, x64 native `ETABSv1.cPluginContract` plugin with configurable `EtabsApiPath` and `Private=False`).
   - `OptiStruct.MCP` (`optistruct-etabs-mcp.exe`, 31 OptiStruct + 77 legacy ETABS = 108 tools, zero WPF dependency).
   - Legacy `EtabsMcp.Server` (`etabs-mcp.exe`, 77 tools), `SafeMcp.Server` (`safe-mcp.exe`, 61 tools), `EtabsMcp.Tests`, and `OptiStruct.Tests`.

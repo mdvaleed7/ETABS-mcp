@@ -11,7 +11,7 @@
 | `OptiStruct.Application` | `net8.0` | `Core`, `Engineering` | `IEtabsGateway`, command records with `DryRun`, `OptiStructWorkspaceService`, thread-safe JSONL `AuditLogger` |
 | `OptiStruct.Etabs` | `net8.0` | `Core`, `Application` | `ICsiComTransport`, serialized `WindowsEtabsComTransport` (detach-only, never calls `ApplicationExit`), `EtabsApiGateway` (verified return codes, `eItemTypeElm`, SI normalization, lock guards, dry-run) |
 | `OptiStruct.MCP` | `net8.0` | `Core`, `Application`, `Engineering`, `Etabs`, `EtabsMcp.Server` | Standalone `optistruct-etabs-mcp.exe` JSON-RPC 2.0 stdio server exposing **31 OptiStruct + 77 legacy ETABS = 108 tools** (zero WPF dependency) |
-| `OptiStruct.Desktop` | `net8.0-windows` | `Core`, `Application`, `Engineering`, `Etabs`, `WPF-UI 4.3.0`, `DI` | Windows 11 Fluent Design **MVVM** engineering dashboard (15 modules, Light/Dark themes, zero API/math logic in XAML code-behind) |
+| `OptiStruct.Desktop` | `net8.0-windows` | `Core`, `Application`, `Engineering`, `Etabs`, `framework WPF`, `DI` | Styled window-scoped **MVVM** engineering dashboard (15 modules, Light/Dark themes, zero API/math logic in XAML code-behind) |
 | `OptiStruct.CsiPlugin` | `net8.0-windows` (`x64`) | `Core`, `Application`, `Etabs`, `Desktop` | Native CSI plugin implementing `ETABSv1.cPluginContract` (`Main(ref cSapModel, ref cPluginCallback)` + `Info(ref string)`) with `Private=False` on `ETABSv1.dll` |
 | `OptiStruct.Tests` | `net8.0` | All non-UI libs | Unit, closed-form engineering benchmark, mock API gateway, and MCP schema tests (+ gated live ETABS integration test) |
 

@@ -1,8 +1,8 @@
-# OptiStruct ETABS (Native CSI Plugin + WPF-UI Dashboard + Engineering Libraries + MCP)
+# OptiStruct ETABS (Native CSI Plugin + WPF Dashboard + Engineering Libraries + MCP)
 
 Native **C#** platform combining out-of-process **.NET 10** MCP executables and **.NET 8** CSI-hosted plugins:
 1. **Native CSI ETABS Plugin (`OptiStruct.CsiPlugin`)** implementing verified `ETABSv1.cPluginContract` (x64, `Private=False`, configurable `EtabsApiPath` for ETABS 22.7 / 23 / 24).
-2. **WPF-UI 4.3.0 MVVM Engineering Dashboard (`OptiStruct.Desktop`)** with 15 modular views, Light/Dark themes, and zero API/math logic in code-behind.
+2. **Styled framework WPF MVVM Engineering Dashboard (`OptiStruct.Desktop`)** with 15 modular views, Light/Dark themes, and zero API/math logic in code-behind.
 3. **Independent Structural Engineering Libraries (`OptiStruct.Core`, `OptiStruct.Engineering`)** covering RCC, Steel, Foundation, Seismic, Structural QA, and numerical mechanics across strictly isolated **IS/BIS**, **ACI/AISC**, and **Eurocode** standards.
 4. **Verified ETABS API Gateway (`OptiStruct.Etabs`)** with serialized COM transport, return-code validation, centralized SI unit conversion, model-lock guards, dry-run previews, and JSONL audit logging.
 5. **Unified MCP Servers (`OptiStruct.MCP` + preserved `EtabsMcp.Server` & `SafeMcp.Server`)** exposing **31 structured OptiStruct tools + 77 legacy ETABS tools (108 total)** and **61 CSI SAFE tools**, completely independent of WPF.
@@ -18,7 +18,7 @@ dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
 
 See [client setup, GUI boundaries, and compact result paging](docs/engineering/MCP_CLIENT_AND_COMPACT_RESULTS.md).
 
-> **Native GUI reload correction:** [technical evidence and limits](docs/engineering/NATIVE_WPF_RELOAD.md). The generated native default is styled framework-only NativeWpf; WPF-UI 4.3.0 remains standalone-only because the metadata collision was reproduced on repeat load. The integrated OptiStruct.CsiPlugin dashboard is still not qualified for repeated native loading. Compile checks and mock windows are not a CSI native pass.
+> **Native GUI reload correction:** [technical evidence and limits](docs/engineering/NATIVE_WPF_RELOAD.md). The generated native default is styled framework-only NativeWpf; WPF-UI 4.3.0 remains standalone-only because the metadata collision was reproduced on repeat load. The integrated OptiStruct.CsiPlugin dashboard also uses window-scoped framework WPF and has an offline repeated-load regression; actual ETABS Tools-menu repeat loading remains an open gate. Compile checks and mock windows are not a CSI native pass.
 
 ## Legacy Single-File MCP Suite (`src-dotnet/EtabsMcp.sln`)
 

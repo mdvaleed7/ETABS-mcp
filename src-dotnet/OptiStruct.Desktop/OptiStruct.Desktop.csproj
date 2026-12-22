@@ -10,10 +10,11 @@
     <AssemblyName>OptiStruct.Desktop</AssemblyName>
     <Product>OptiStruct ETABS Desktop</Product>
     <Version>1.0.0</Version>
-    <Description>Windows 11 Fluent Design (WPF-UI 4.3.0) MVVM Engineering Dashboard for OptiStruct ETABS.</Description>
+    <Description>Window-scoped styled framework WPF MVVM Engineering Dashboard for OptiStruct ETABS.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="WPF-UI" Version="4.3.0" />
+    <Page Remove="Views/DashboardWindow.xaml" />
+    <EmbeddedResource Include="Views/DashboardWindow.xaml" LogicalName="OptiStruct.Dashboard.xaml" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
     <Using Include="System.IO" />
   </ItemGroup>

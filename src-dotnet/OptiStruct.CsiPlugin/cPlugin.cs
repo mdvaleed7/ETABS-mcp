@@ -13,7 +13,7 @@ namespace OptiStruct.CsiPlugin;
 /// Genuine Native CSI ETABS Plugin Entry Point (verified against ETABSv1.dll v1.0.0.0 / .NETStandard 2.0):
 /// - Implements ETABSv1.cPluginContract when compiled with local ETABSv1.dll (ETABS 22.7 / 23 / 24 x64).
 /// - Guarantees ISapPlugin.Finish(int) is invoked exactly once on window close or startup error.
-/// - Hosts the OptiStruct.Desktop MVVM WPF-UI 4.3.0 dashboard directly on the ETABS UI thread
+/// - Hosts the OptiStruct.Desktop MVVM window-scoped framework WPF dashboard directly on the ETABS UI thread
 ///   with the live host cSapModel injected into the DI container.
 /// - Never copies or redistributes ETABSv1.dll (Private=False, ExcludeAssets=runtime).
 /// </summary>
@@ -26,7 +26,7 @@ public sealed class cPlugin : cPluginContract
     {
         Text =
             $"OptiStruct ETABS Native Plugin v{PluginVersion}{Environment.NewLine}" +
-            $"Integrated WPF-UI 4.3.0 MVVM Dashboard + Multi-Code Engineering Libraries (IS / ACI / AISC / Eurocode){Environment.NewLine}" +
+            $"Integrated window-scoped framework WPF MVVM Dashboard + Multi-Code Engineering Libraries (IS / ACI / AISC / Eurocode){Environment.NewLine}" +
             $"Target CSI API: ETABSv1.cPluginContract (ETABS 22.7 / 23 / 24 x64).{Environment.NewLine}" +
             "Includes Model QA, Materials & Sections, Load Patterns/Assignments/Combos, Seismic & Modal Checks, RCC/Steel/Foundation Design, and Audit Trail.";
         return 0;
@@ -70,12 +70,13 @@ public sealed class cPlugin : cPluginContract
         {
             try { services?.Dispose(); }
             catch (Exception disposeEx) { System.Diagnostics.Trace.WriteLine($"[OptiStruct.CsiPlugin] ServiceProvider.Dispose warning on error: {disposeEx.Message}"); }
+            System.Diagnostics.Trace.WriteLine($"[OptiStruct.CsiPlugin] Startup failed: {ex}");
+            FinishOnce(1);
             MessageBox.Show(
-                $"OptiStruct ETABS plugin failed to launch:\n{ex.Message}",
+                $"OptiStruct ETABS plugin failed to launch:\n{ex}",
                 "OptiStruct ETABS Plugin Error",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
-            FinishOnce(1);
         }
     }
 }
