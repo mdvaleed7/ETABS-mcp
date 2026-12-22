@@ -75,13 +75,21 @@ public static class McpClientInstaller
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (string.IsNullOrWhiteSpace(appData)) appData = Path.Combine(home, "AppData", "Roaming");
 
+        return GetDefaultTargets(home, appData);
+    }
+
+    public static IReadOnlyList<McpClientTarget> GetDefaultTargets(string home, string appData)
+    {
+        string antigravityConfig = Path.Combine(home, ".gemini", "config", "mcp_config.json");
+
+
         return new[]
         {
             new McpClientTarget("claude",      "Claude Desktop",     Path.Combine(appData, "Claude", "claude_desktop_config.json"), McpConfigFormat.JsonMcpServers),
             new McpClientTarget("claudecode",  "Claude Code CLI",    Path.Combine(home, ".claude.json"),                            McpConfigFormat.JsonMcpServers),
             new McpClientTarget("codex",       "OpenAI Codex CLI",   Path.Combine(home, ".codex", "config.toml"),                   McpConfigFormat.CodexToml),
             new McpClientTarget("gemini",      "Gemini CLI",         Path.Combine(home, ".gemini", "settings.json"),                McpConfigFormat.JsonMcpServers),
-            new McpClientTarget("antigravity", "Google Antigravity", Path.Combine(home, ".gemini", "antigravity", "mcp_config.json"), McpConfigFormat.JsonMcpServers),
+            new McpClientTarget("antigravity", "Google Antigravity", antigravityConfig, McpConfigFormat.JsonMcpServers),
             new McpClientTarget("cursor",      "Cursor IDE",         Path.Combine(home, ".cursor", "mcp.json"),                     McpConfigFormat.JsonMcpServers),
         };
     }
@@ -224,9 +232,9 @@ public static class McpClientInstaller
     public static string RemoveCodexTomlServer(string existingToml, string serverKey)
     {
         if (string.IsNullOrWhiteSpace(existingToml)) return "";
-        string pattern = $@"(?ms)^\[mcp_servers\.{Regex.Escape(serverKey)}\]\r?\n(?:(?!^\[).*\r?\n?)*";
-        string stripped = Regex.Replace(existingToml, pattern, "");
-        return Regex.Replace(stripped, @"(\r?\n){3,}", "\n\n").TrimEnd() + (string.IsNullOrWhiteSpace(stripped) ? "" : "\n");
+        string section = Regex.Escape(serverKey);
+        string pattern = $@"(?m)^[ \t]*\[mcp_servers\.(?:{section}|""{section}""|'{section}')(?:\.[^\]\r\n]+)?[ \t]*\][ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)(?:(?!^[ \t]*\[)[\s\S])*";
+        return Regex.Replace(existingToml, pattern, "");
     }
 
     public static bool IsConfigured(McpClientTarget target, string serverKey = ServerKey)
@@ -250,7 +258,7 @@ public static class McpClientInstaller
         }
     }
 
-    public static int RunInteractiveWizard(string[] args, McpInstallerProfile? profile = null)
+    public static int RunInteractiveWizard(string[] args, McpInstallerProfile? profile = null, IReadOnlyList<McpClientTarget>? targets = null)
     {
         var p = profile ?? McpInstallerProfile.Etabs;
         Console.WriteLine("=========================================================================");
@@ -259,7 +267,7 @@ public static class McpClientInstaller
         Console.WriteLine($"  Zero Python required | Safe COM Detach (never closes {p.ProductDisplayName})");
         Console.WriteLine();
 
-        var allTargets = GetDefaultTargets();
+        var allTargets = targets ?? GetDefaultTargets();
         bool statusOnly = args.Contains("--status", StringComparer.OrdinalIgnoreCase);
         bool uninstall = args.Contains("--uninstall", StringComparer.OrdinalIgnoreCase);
         bool installAll = args.Contains("--all", StringComparer.OrdinalIgnoreCase);
@@ -324,13 +332,17 @@ public static class McpClientInstaller
 
         if (uninstall)
         {
+            bool allRemoved = true;
             foreach (var t in selected)
             {
                 var r = RemoveClient(t, p.ServerKey);
+                allRemoved &= r.Success;
                 Console.WriteLine($"  {t.DisplayName,-20}: {r.Action}{(r.Error is not null ? $" ({r.Error})" : "")}");
             }
-            Console.WriteLine("\nUninstall complete. Restart your AI clients to apply changes.");
-            return 0;
+            Console.WriteLine(allRemoved
+                ? "\nUninstall complete. Restart your AI clients to apply changes."
+                : "\nUninstall did not remove every selected registration. Review the errors above.");
+            return allRemoved ? 0 : 1;
         }
 
         string? currentExe = Environment.ProcessPath;

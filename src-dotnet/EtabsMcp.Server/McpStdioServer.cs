@@ -35,25 +35,39 @@ public sealed class McpStdioServer
         try { root = JsonNode.Parse(rawJson.TrimStart('\uFEFF')); }
         catch { return JsonError(null, -32700, "Parse error"); }
 
-        if (root is not JsonObject req) return JsonError(null, -32600, "Invalid Request");
-        string? method = req["method"]?.GetValue<string>();
-        JsonNode? id = req["id"]?.DeepClone();
-        if (id is null) return null; // notification
+        if (!McpRequest.TryReadEnvelope(root, out var method, out var id, out var parameters))
+            return JsonError(null, -32600, "Invalid Request");
+        if (id is null) return null; // Valid notifications do not receive responses.
+        if ((parameters is not JsonObject && parameters is not JsonArray && parameters is not null) ||
+            (root is JsonObject request && request.ContainsKey("params") && parameters is null))
+            return JsonError(id, -32602, "Invalid params");
 
-        return method switch
+        try
         {
-            "initialize" => JsonResult(id, new
+            return method switch
             {
-                protocolVersion = "2024-11-05",
-                capabilities = new { tools = new { listChanged = false } },
-                serverInfo = new { name = "etabs-mcp-dotnet", version = "2.0.0" }
-            }),
-            "ping" => JsonResult(id, new { }),
-            "tools/list" => JsonResult(id, new { tools = BuildToolList() }),
-            "tools/call" => HandleToolCall(id, req["params"] as JsonObject),
-            _ => JsonError(id, -32601, $"Method not found: {method}")
-        };
+                "initialize" => JsonResult(id, new
+                {
+                    protocolVersion = "2024-11-05",
+                    capabilities = new { tools = new { listChanged = false } },
+                    serverInfo = new { name = "etabs-mcp-dotnet", version = McpRequest.ServerVersion }
+                }),
+                "ping" => JsonResult(id, new { }),
+                "tools/list" => JsonResult(id, new { tools = BuildToolList() }),
+                "tools/call" => McpRequest.ValidToolCall(parameters, ToolSchemas.Value)
+                    ? HandleToolCall(id, parameters as JsonObject)
+                    : JsonError(id, -32602, "Invalid tool call parameters"),
+                _ => JsonError(id, -32601, $"Method not found: {method}")
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            return JsonError(id, -32603, "Internal error");
+        }
     }
+
+    private static readonly Lazy<Dictionary<string, JsonElement>> ToolSchemas =
+        new(() => McpRequest.ToolSchemas(BuildToolList()));
 
     private string HandleToolCall(JsonNode id, JsonObject? p)
     {

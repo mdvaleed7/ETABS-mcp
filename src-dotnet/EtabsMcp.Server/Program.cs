@@ -35,6 +35,12 @@ if (wantHelp)
 
 if (!forceStdio && (hasFlag || (!Console.IsInputRedirected && args.Length == 0)))
 {
+    if (safeMode)
+    {
+        Console.Error.WriteLine("Use standalone safe-mcp.exe to install, uninstall or inspect the CSI SAFE registration.");
+        return 1;
+    }
+
     return McpClientInstaller.RunInteractiveWizard(args, profile);
 }
 

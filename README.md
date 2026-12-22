@@ -20,11 +20,14 @@ dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
 
 | Project | Output | Purpose |
 |---|---|---|
-| `src-dotnet/EtabsMcp.Server` | `etabs-mcp.exe` | **77 verified ETABS tools** + shared COM adapter (`ETABSv1.Helper`, `CSI.ETABS.API.ETABSObject`), JSON-RPC 2.0 stdio transport, interactive AI client installer (`--install`), and merged `WPF-UI 4.3.0` CSI plugin builder (`--safe` also supported) |
-| `src-dotnet/SafeMcp.Server` | `safe-mcp.exe` | **61 verified CSI SAFE slab & foundation tools** (`SAFEv1.Helper`, `CSI.SAFE.API.ETABSObject`) + dedicated `"csi-safe"` installer |
-| `src-dotnet/EtabsMcp.Tests` | xUnit suite | **17 xUnit tests** covering ETABS v22–v24, SAFE v20–v24, verified `ETABSv1.dll`/`SAFEv1.dll` enums, IS 1893 drift, soil bearing/punching/deflection/pile checks, session-safe detach, installer merges, and live `WPF-UI 4.3.0` plugin compilation |
+| `src-dotnet/EtabsMcp.Server` | `etabs-mcp.exe` | **77 registered ETABS tools** + shared COM adapter (`ETABSv1.Helper`, `CSI.ETABS.API.ETABSObject`), JSON-RPC 2.0 stdio transport, interactive AI client installer (`--install`), and merged `WPF-UI 4.3.0` CSI plugin builder (`--safe --stdio` is supported for direct sessions; install the standalone SAFE executable) |
+| `src-dotnet/SafeMcp.Server` | `safe-mcp.exe` | **61 registered CSI SAFE slab & foundation tools** (`SAFEv1.Helper`, `CSI.SAFE.API.ETABSObject`) + dedicated `"csi-safe"` installer |
+| `src-dotnet/EtabsMcp.Tests` | xUnit suite | xUnit tests covering ETABS v22–v24, SAFE v20–v24, verified `ETABSv1.dll`/`SAFEv1.dll` enums, IS 1893 drift, soil bearing/punching/deflection/pile checks, session-safe detach, installer merges, and `WPF-UI 4.3.0` scaffold compilation and contract inspection against installed CSI API DLLs |
 
 ## Quick Start (Single-File Windows Installers)
+**Downloads (latest published release):** [Release notes and packages](https://github.com/mdvaleed7/ETABS-mcp/releases/latest) · [ETABS MCP Windows x64](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/etabs-mcp.exe) · [CSI SAFE MCP Windows x64](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/safe-mcp.exe).
+
+Use the separate binaries for installation. These packages contain 77 ETABS and 61 SAFE tools; the 108-tool `optistruct-etabs-mcp` project is a separate host. For manual configuration use the absolute executable path and `args: ["--stdio"]` under `mcpServers` (JSON) or `[mcp_servers.<name>]` (Codex TOML). Current Antigravity IDE uses `~/.gemini/config/mcp_config.json`. Existing client configurations are backed up before edits. `--uninstall` removes selected registrations, not the installed executable. See [release gate procedure](docs/engineering/MCP_RELEASE_GATE.md) for verification boundaries.
 
 Double-click either `.exe` (or run `--install --all`) to install into `%LOCALAPPDATA%` and safely register `"etabs"` and `"csi-safe"` side-by-side (creating timestamped `.bak` backups) in **Claude Desktop**, **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Google Antigravity**, and **Cursor**:
 
