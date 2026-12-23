@@ -13,11 +13,13 @@ public sealed class SafeMcpStdioServer
     private readonly SafeToolHandlers _h;
 
     private readonly McpSafetyPolicy _safety;
+    private readonly McpToolProfile _profile;
 
-    public SafeMcpStdioServer(SafeToolHandlers handlers, McpSafetyPolicy? safety = null)
+    public SafeMcpStdioServer(SafeToolHandlers handlers, McpSafetyPolicy? safety = null, McpToolProfile profile = McpToolProfile.All)
     {
         _h = handlers;
         _safety = safety ?? McpSafetyPolicy.ReadOnly;
+        _profile = profile;
     }
 
     public async Task RunAsync(TextReader input, TextWriter output, CancellationToken ct = default)
@@ -56,11 +58,23 @@ public sealed class SafeMcpStdioServer
                 "initialize" => JsonResult(id, new
                 {
                     protocolVersion = "2024-11-05",
-                    capabilities = new { tools = new { listChanged = false } },
+                    capabilities = new { tools = new { listChanged = false }, resources = new { subscribe = false, listChanged = false } },
+                    instructions = McpContext.Instructions("safe", _profile),
                     serverInfo = new { name = "csi-safe-mcp-dotnet", version = McpRequest.ServerVersion }
                 }),
                 "ping" => JsonResult(id, new { }),
-                "tools/list" => JsonResult(id, new { tools = BuildToolList() }),
+                "tools/list" => JsonResult(id, new { tools = McpContext.Filter(BuildToolList(), _profile) }),
+                "resources/list" => McpContext.ValidResourceList(parameters)
+                    ? JsonResult(id, McpContext.ListResources("safe", _profile))
+                    : JsonError(id, -32602, "Invalid resource cursor or parameters"),
+                "resources/templates/list" => McpContext.ValidResourceList(parameters)
+                    ? JsonResult(id, new { resourceTemplates = Array.Empty<object>() })
+                    : JsonError(id, -32602, "Invalid resource cursor or parameters"),
+                "resources/read" => !McpContext.ValidResourceRead(parameters)
+                    ? JsonError(id, -32602, "Invalid resource parameters")
+                    : McpContext.ReadResource("safe", _profile, parameters) is { } resource
+                        ? JsonResult(id, resource)
+                        : JsonError(id, -32002, "Resource not found"),
                 "tools/call" => McpRequest.ValidToolCall(parameters, ToolSchemas.Value)
                     ? HandleToolCall(id, parameters as JsonObject)
                     : JsonError(id, -32602, "Invalid tool call parameters"),
@@ -81,7 +95,9 @@ public sealed class SafeMcpStdioServer
         string name = p?["name"]?.GetValue<string>() ?? "";
         var a = p?["arguments"] as JsonObject ?? new JsonObject();
 
-        string? rejection = _safety.AuthorizeLegacy(name, a, _h.GetSessionStatusForSafety);
+        string? rejection = !McpContext.ProfileAllows(name, _profile)
+            ? "Tool unavailable in this startup profile. Use only the advertised tools."
+            : _safety.AuthorizeLegacy(name, a, _h.GetSessionStatusForSafety);
         string payload = rejection is not null ? McpSafetyPolicy.ErrorPayload(rejection) : name switch
         {
             // Session & Model Control (7)

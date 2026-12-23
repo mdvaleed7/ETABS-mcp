@@ -25,6 +25,7 @@ if (wantHelp)
     Console.WriteLine("  (double-click / --install) Launch interactive installer for Claude, Codex, Gemini, Antigravity & Cursor");
     Console.WriteLine("  --install --all          Install binary to %LOCALAPPDATA%\\CSI-SAFE-MCP and register 'csi-safe' in all clients");
     Console.WriteLine("  --install --clients a,b  Register specific clients (claude,claudecode,codex,gemini,antigravity,cursor)");
+    Console.WriteLine("  --tool-profile all|review|results  Optional fixed tool scope; default all.");
     Console.WriteLine("  --no-auto-attach          Disable implicit attachment; explicit connect required.");
     Console.WriteLine("  --write-model-copy PATH    Permit model writes only in a manually opened *.mcp-copy.fdb.");
     Console.WriteLine("  --plugin-workspace PATH    Allow scaffolding into new folders in a dedicated workspace.");
@@ -40,7 +41,8 @@ if (!forceStdio && (hasFlag || (!Console.IsInputRedirected && args.Length == 0))
 }
 
 McpSafetyPolicy safety;
-try { safety = McpSafetyPolicy.FromArguments(args, safe: true); }
+McpToolProfile toolProfile;
+try { toolProfile = McpContext.ParseProfile(args); safety = McpSafetyPolicy.FromArguments(args, safe: true); }
 catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
 {
     Console.Error.WriteLine($"Invalid MCP safety configuration: {ex.Message}");
@@ -54,6 +56,6 @@ Console.OutputEncoding = utf8NoBom;
 using var safeAdapter = ComEtabsAdapter.CreateSafe();
 // Best-effort attach to a running CSI SAFE instance (never spawns a surprise window or calls ApplicationExit).
 if (!noAutoAttach) safeAdapter.AttachToRunning(out _);
-var server = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter, autoAttach: !noAutoAttach), safety);
+var server = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter, autoAttach: !noAutoAttach), safety, toolProfile);
 await server.RunAsync(Console.In, Console.Out);
 return 0;

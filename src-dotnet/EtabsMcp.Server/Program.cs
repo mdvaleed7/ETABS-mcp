@@ -25,6 +25,7 @@ if (wantHelp)
 {
     Console.WriteLine($"{profile.ExecutableBaseName} (.NET 10) — {profile.DisplayTitle}");
     Console.WriteLine("  (no args, piped stdin)   Run MCP JSON-RPC 2.0 server over stdio");
+    Console.WriteLine("  --tool-profile all|review|results  Optional fixed tool scope; default all.");
     Console.WriteLine("  --no-auto-attach          Disable implicit attachment; explicit connect required.");
     Console.WriteLine("  --write-model-copy PATH    Permit model writes only in a manually opened *.mcp-copy.edb/.fdb.");
     Console.WriteLine("  --plugin-workspace PATH    Allow scaffolding into new folders in a dedicated workspace.");
@@ -50,7 +51,8 @@ if (!forceStdio && (hasFlag || (!Console.IsInputRedirected && args.Length == 0))
 }
 
 McpSafetyPolicy safety;
-try { safety = McpSafetyPolicy.FromArguments(args, safe: safeMode); }
+McpToolProfile toolProfile;
+try { toolProfile = McpContext.ParseProfile(args); safety = McpSafetyPolicy.FromArguments(args, safe: safeMode); }
 catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
 {
     Console.Error.WriteLine($"Invalid MCP safety configuration: {ex.Message}");
@@ -65,7 +67,7 @@ if (safeMode)
 {
     using var safeAdapter = ComEtabsAdapter.CreateSafe();
     if (!noAutoAttach) safeAdapter.AttachToRunning(out _);
-    var safeServer = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter, autoAttach: !noAutoAttach), safety);
+    var safeServer = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter, autoAttach: !noAutoAttach), safety, toolProfile);
     await safeServer.RunAsync(Console.In, Console.Out);
     return 0;
 }
@@ -74,6 +76,6 @@ using var adapter = new ComEtabsAdapter();
 // Best-effort attach to a running ETABS instance (never spawns a surprise window or exits on close).
 if (!noAutoAttach) adapter.AttachToRunning(out _);
 var handlers = new EtabsToolHandlers(adapter, autoAttach: !noAutoAttach);
-var server = new McpStdioServer(handlers, safety);
+var server = new McpStdioServer(handlers, safety, toolProfile);
 await server.RunAsync(Console.In, Console.Out);
 return 0;

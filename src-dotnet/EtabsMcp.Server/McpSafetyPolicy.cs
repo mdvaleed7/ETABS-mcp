@@ -147,6 +147,8 @@ public sealed class McpSafetyPolicy
         "safe_apply_table_edits",
     };
 
+    internal static bool IsReviewRead(string name) => ReadTools.Contains(name);
+
     public static bool IsClassified(string name) => ReadTools.Contains(name) || ModelWrites.Contains(name) ||
         name is "etabs_new_model" or "etabs_open_model" or "etabs_save_model" or "etabs_close_model" or "safe_new_model" or "safe_open_model" or "safe_save_model" or "safe_close_model" or "etabs_connect" or "etabs_call_api" or "etabs_inspect_oapi_dll" or "etabs_scaffold_native_plugin" or "etabs_build_and_verify_plugin" or "safe_connect" or "safe_call_api" or "safe_inspect_oapi_dll" or "safe_scaffold_native_plugin" or "safe_build_and_verify_plugin";
 
