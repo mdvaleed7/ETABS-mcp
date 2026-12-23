@@ -18,6 +18,8 @@ dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
 
 See [client setup, GUI boundaries, and compact result paging](docs/engineering/MCP_CLIENT_AND_COMPACT_RESULTS.md).
 
+**Private next-candidate context:** [compact read-only ETABS engineering context](docs/engineering/MCP_ENGINEERING_MODEL_CONTEXT_PRIVATE_HOLD.md) adds one tool; public 3.0.2 installer remains unchanged.
+
 > **Native GUI reload correction:** [technical evidence and limits](docs/engineering/NATIVE_WPF_RELOAD.md). The generated native default is styled framework-only NativeWpf; WPF-UI 4.3.0 remains standalone-only because the metadata collision was reproduced on repeat load. The integrated OptiStruct.CsiPlugin dashboard also uses window-scoped framework WPF and typed ETABS API dispatch. Repeated actual ETABS 24 native launches/refresh and SAFE 22 generated native sample launches were verified on disposable models; see release notes for the exact bounded scope.
 
 ## Legacy Single-File MCP Suite (`src-dotnet/EtabsMcp.sln`)

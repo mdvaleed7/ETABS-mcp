@@ -22,6 +22,7 @@ public sealed class McpSafetyPolicy
     private static readonly HashSet<string> ReadTools = new(StringComparer.Ordinal)
     {
         "etabs_get_status",
+        "etabs_get_model_context",
         "etabs_get_all_points",
         "etabs_get_all_frames",
         "etabs_get_all_areas",

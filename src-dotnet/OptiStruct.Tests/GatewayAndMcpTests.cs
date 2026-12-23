@@ -140,7 +140,7 @@ public class GatewayAndMcpTests
     }
 
     [Fact]
-    public async Task McpServer_Registers_31_OptiStruct_Plus_77_Legacy_Tools_With_Strict_Schemas()
+    public async Task McpServer_Registers_31_OptiStruct_Plus_78_Legacy_Tools_With_Strict_Schemas()
     {
         var mock = new MockCsiComTransport();
         var audit = new AuditLogger();
@@ -166,8 +166,8 @@ public class GatewayAndMcpTests
         var allNames = listDoc.RootElement.GetProperty("result").GetProperty("tools")
             .EnumerateArray().Select(t => t.GetProperty("name").GetString()!).ToList();
 
-        Assert.Equal(108, allNames.Count);
-        Assert.Equal(108, allNames.Distinct().Count());
+        Assert.Equal(109, allNames.Count);
+        Assert.Equal(109, allNames.Distinct().Count());
 
         // Exercise offline RCC beam check through JSON-RPC
         string req = """

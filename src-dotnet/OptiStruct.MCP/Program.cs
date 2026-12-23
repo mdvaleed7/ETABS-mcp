@@ -9,7 +9,7 @@ using OptiStruct.MCP;
 if (args.Any(a => a.Equals("--help", StringComparison.OrdinalIgnoreCase) || a.Equals("-h", StringComparison.OrdinalIgnoreCase)))
 {
     Console.WriteLine("optistruct-etabs-mcp (.NET 8) — OptiStruct ETABS Unified MCP Server (Zero WPF Dependency)");
-    Console.WriteLine("  --stdio (or piped stdin)  Run JSON-RPC 2.0 MCP server exposing 31 OptiStruct + 77 legacy ETABS tools");
+    Console.WriteLine("  --stdio (or piped stdin)  Run JSON-RPC 2.0 MCP server exposing 31 OptiStruct + 78 ETABS tools");
     Console.WriteLine("  --list-tools              Print all registered tool names and operation modes");
     return 0;
 }

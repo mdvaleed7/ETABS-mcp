@@ -18,7 +18,7 @@ public sealed class McpSafetyPolicyTests
         string prefix = safe ? "safe" : "etabs";
         var tools = safe ? SafeMcpStdioServer.BuildToolList() : McpStdioServer.BuildToolList();
         var definitions = JsonSerializer.SerializeToElement(tools);
-        Assert.Equal(safe ? 61 : 77, definitions.GetArrayLength());
+        Assert.Equal(safe ? 61 : 78, definitions.GetArrayLength());
         foreach (var tool in definitions.EnumerateArray())
             Assert.True(McpSafetyPolicy.IsClassified(tool.GetProperty("name").GetString()!));
         bool Invoke(string name, object parameters)

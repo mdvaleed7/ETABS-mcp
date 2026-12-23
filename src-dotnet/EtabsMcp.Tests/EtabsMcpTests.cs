@@ -8,6 +8,8 @@ internal sealed class FakeEtabsAdapter : IEtabsAdapter
 {
     public bool IsConnected { get; set; } = true;
     public bool ModelLocked { get; set; }
+    public string ModelFile {get;set;} = "Sample.edb";
+    public string PresentUnits {get;set;} = "kN_m_C";
     public bool DetachCalled { get; private set; }
     public int AttachCalls {get; private set;}
     public bool ApplicationExitCalled { get; private set; }
@@ -57,8 +59,8 @@ internal sealed class FakeEtabsAdapter : IEtabsAdapter
     };
 
     public EtabsStatus GetStatus() => new(
-        IsConnected, "Sample.edb", ModelLocked, VersionString, MajorVersion,
-        "AttachedToExisting", "kN_m_C", DiscoverInstalledVersions());
+        IsConnected, ModelFile, ModelLocked, VersionString, MajorVersion,
+        "AttachedToExisting", PresentUnits, DiscoverInstalledVersions());
 
     public IReadOnlyList<string> GetStoryNames() => Stories;
     public IReadOnlyList<string> GetFrameNames(string? groupName = null) => Frames;
@@ -134,7 +136,7 @@ internal sealed class FakeEtabsAdapter : IEtabsAdapter
 public class EtabsMcpTests
 {
     [Fact]
-    public void All_77_Tools_Are_Registered_With_Zero_Duplicates_And_Full_Python_Parity()
+    public void All_78_Tools_Are_Registered_With_Zero_Duplicates_And_Full_Python_Parity()
     {
         var server = new McpStdioServer(new EtabsToolHandlers(new FakeEtabsAdapter()));
         string? resp = server.HandleMessage("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""");
@@ -144,13 +146,13 @@ public class EtabsMcpTests
         var names = doc.RootElement.GetProperty("result").GetProperty("tools")
             .EnumerateArray().Select(t => t.GetProperty("name").GetString()!).ToList();
 
-        Assert.Equal(77, names.Count);
+        Assert.Equal(78, names.Count);
         Assert.Equal(names.Count, names.Distinct().Count());
 
         // Spot-check every single module is represented
         string[] requiredTools =
         {
-            "etabs_connect", "etabs_get_status", "etabs_new_model", "etabs_open_model", "etabs_save_model", "etabs_close_model", "etabs_set_units",
+            "etabs_connect", "etabs_get_status", "etabs_get_model_context", "etabs_new_model", "etabs_open_model", "etabs_save_model", "etabs_close_model", "etabs_set_units",
             "etabs_add_point", "etabs_add_frame", "etabs_add_area", "etabs_get_all_points", "etabs_get_all_frames", "etabs_get_all_areas", "etabs_delete_object",
             "etabs_get_stories", "etabs_set_stories", "etabs_get_grid_systems", "etabs_set_grid_system",
             "etabs_define_material", "etabs_get_materials", "etabs_define_frame_section", "etabs_get_frame_sections", "etabs_define_area_section", "etabs_get_area_sections", "etabs_define_rebar",

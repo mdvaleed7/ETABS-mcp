@@ -25,7 +25,7 @@ public sealed class McpContextTests(ITestOutputHelper output)
         string results = Server(McpToolProfile.Results)(list)!;
         JsonElement[] Tools(string payload) => JsonSerializer.Deserialize<JsonElement>(payload).GetProperty("result").GetProperty("tools").EnumerateArray().ToArray();
         string[] Names(string payload) => Tools(payload).Select(t => t.GetProperty("name").GetString()!).ToArray();
-        Assert.Equal(safe ? 61 : 77, Names(all).Length);
+        Assert.Equal(safe ? 61 : 78, Names(all).Length);
         Assert.Equal(Names(all).Length, Names(all).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(Names(review).Length, Names(review).Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(Names(results).Length, Names(results).Distinct(StringComparer.Ordinal).Count());

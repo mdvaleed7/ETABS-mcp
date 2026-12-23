@@ -102,6 +102,7 @@ public sealed class McpStdioServer
             // Model Control (7)
             "etabs_connect" => _h.Connect(Bool(a, "attach_to_existing", true), Bool(a, "launch_if_needed", false), OptStr(a, "version"), OptStr(a, "program_path")),
             "etabs_get_status" => _h.GetStatus(),
+            "etabs_get_model_context" => a.Any(k=>k.Key is not ("sample_limit" or "frame_ids" or "expected_snapshot")) ? McpSafetyPolicy.ErrorPayload("Unknown model-context argument.") : _h.GetModelContext(Int(a,"sample_limit",12),StrList(a,"frame_ids"),OptStr(a,"expected_snapshot")),
             "etabs_new_model" => _h.NewModel(Str(a, "units", "kip_ft_F"), Str(a, "template", "blank"), Int(a, "num_stories", 1), Dbl(a, "typical_story_height", 12.0), Dbl(a, "bottom_story_height", 12.0), Int(a, "num_bays_x", 1), Int(a, "num_bays_y", 1), Dbl(a, "bay_width_x", 24.0), Dbl(a, "bay_width_y", 24.0), OptStr(a, "version")),
             "etabs_open_model" => _h.OpenModel(Str(a, "file_path"), OptStr(a, "version")),
             "etabs_save_model" => _h.SaveModel(Str(a, "file_path")),
@@ -236,6 +237,7 @@ public sealed class McpStdioServer
             // Model Control (7)
             T("etabs_connect", "Safely attach to a running CSI ETABS v22/v23/v24 instance (or optionally launch a specific installed version). Never closes ETABS on shutdown.", new { attach_to_existing = B, launch_if_needed = B, version = S, program_path = S }),
             T("etabs_get_status", "Get ETABS connection status, detected version (v22/v23/v24), installed versions, units, model filename, and lock state."),
+            T("etabs_get_model_context", "Start engineering review here after explicit connect. Compact observed identity, inventory, stories, case status, solver and optional exact frame I/J evidence. No writes, no code approval. Repeat with expected_snapshot to reject changed observed context.",new {sample_limit=I,frame_ids=AS,expected_snapshot=S}),
             T("etabs_new_model", "Create a new ETABS model (blank, steel_deck, or grid_only) in the requested unit system.", new { units = S, template = S, num_stories = I, typical_story_height = N, bottom_story_height = N, num_bays_x = I, num_bays_y = I, bay_width_x = N, bay_width_y = N, version = S }),
             T("etabs_open_model", "Open an existing ETABS model (.edb) file.", new { file_path = S, version = S }, new[] { "file_path" }),
             T("etabs_save_model", "Save the current ETABS model.", new { file_path = S }),

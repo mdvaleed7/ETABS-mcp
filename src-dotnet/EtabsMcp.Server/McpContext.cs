@@ -37,7 +37,7 @@ public static class McpContext
 
     private static readonly HashSet<string> ResultsTools = new(StringComparer.Ordinal)
     {
-        "etabs_connect", "etabs_get_status", "etabs_get_stories", "etabs_get_analysis_status",
+        "etabs_connect", "etabs_get_status", "etabs_get_model_context", "etabs_get_stories", "etabs_get_analysis_status",
         "etabs_get_joint_displacements", "etabs_get_joint_reactions", "etabs_get_frame_forces",
         "etabs_get_base_reactions", "etabs_get_modal_results", "etabs_get_story_drifts",
         "etabs_get_story_forces", "etabs_check_is1893_drift", "etabs_get_design_results_summary",
@@ -68,7 +68,7 @@ public static class McpContext
     internal static bool ProfileAllows(string name, McpToolProfile profile) => Allowed(name, profile);
 
     internal static string Instructions(string product, McpToolProfile profile) =>
-        $"OptiStruct {product} profile={profile.ToString().ToLowerInvariant()}. Verify status/model/units first. Read optistruct://{product}/workflow for task steps and optistruct://{product}/tables for compact table usage. Model mutation requires startup policy; engineering checks require verified inputs and independent review.";
+        $"OptiStruct {product} profile={profile.ToString().ToLowerInvariant()}. Verify status/model/units first. {(product == "etabs" ? "Explicitly connect, then call etabs_get_model_context once; use exact frame_ids only when needed. " : "")}Read optistruct://{product}/workflow for task steps and optistruct://{product}/tables for compact table usage. Model mutation requires startup policy; engineering checks require verified inputs and independent review.";
 
     private sealed record ContextResource(string Uri, string Name, string Description, string Text);
 
@@ -78,7 +78,7 @@ public static class McpContext
         string mode = profile.ToString().ToLowerInvariant();
         string engineering = product == "etabs"
             ? """
-              Review: connect without launch; get_status; get_analysis_status; get_stories; use modal, drift, base reaction and frame-force tools for exact named cases. Confirm code edition, load basis, analysis completion, units, signed case/step, and governing combinations. A vendor result or IS1893 screen is not whole-building code compliance. Never infer missing results are zero.
+              Review: connect without launch; call etabs_get_model_context once for compact observed model/case/stories/solver evidence, add exact frame_ids only for member review; use named tools only for needed detail; use modal, drift, base reaction and frame-force tools for exact named cases. Confirm code edition, load basis, analysis completion, units, signed case/step, and governing combinations. A vendor result or IS1893 screen is not whole-building code compliance. Never infer missing results are zero.
               """
             : """
               Foundation: connect without launch; get_status; get_analysis_status; confirm intended SLS/ULS cases and present units. Read actual soil pressures, slab/strip forces and punching results. Keep bearing pressure, uplift, deformation, flexure, one-way shear, punching and crack width distinct. A loaded X/Y footprint for punching is not support stiffness; wall/offset/drop effects require independently verified modeling. A local benchmark is not whole-raft certification.
