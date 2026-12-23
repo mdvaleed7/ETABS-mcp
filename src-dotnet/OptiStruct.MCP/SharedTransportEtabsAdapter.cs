@@ -123,8 +123,15 @@ public sealed class SharedTransportEtabsAdapter : IEtabsAdapter
         return Convert.ToInt32(_transport.Invoke("AreaObj", "SetModifiers", new object?[] { name, modifiers10, 0 }, new[] { 1 }), CultureInfo.InvariantCulture);
     }
 
-    public IReadOnlyList<string> GetLoadCaseNames() => GetNamedObjects(null, "LoadCases", 0);
-    public IReadOnlyList<string> GetLoadComboNames() => GetNamedObjects(null, "RespCombo", 0);
+    public IReadOnlyList<string> GetLoadCaseNames() => ReadOutputNameList("LoadCases");
+    public IReadOnlyList<string> GetLoadComboNames() => ReadOutputNameList("RespCombo");
+
+    private IReadOnlyList<string> ReadOutputNameList(string iface)
+    {
+        object?[] args={0,Array.Empty<string>()};
+        var rc=_transport.Invoke(iface,"GetNameList",args,[0,1]);
+        return ComEtabsAdapter.ValidateOutputNameList(rc,args,iface);
+    }
 
     public (bool Selected, int ReturnCode) GetCaseSelectedForOutput(string name)
     {

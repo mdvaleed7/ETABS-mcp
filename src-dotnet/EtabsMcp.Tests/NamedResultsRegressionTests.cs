@@ -93,7 +93,7 @@ public sealed class NamedResultsRegressionTests
 
     private static void Display(FakeEtabsAdapter fake,bool corrupt,bool failRead,bool failRestore=false)
     {
-        string[] cases=[Full,Quarter,NotRun], combos=["EXISTING"];
+        string[] cases=[Full,Quarter,NotRun], combos=fake.Combos.ToArray();
         fake.ComHandlers["DatabaseTables.GetLoadCasesSelectedForDisplay"]=a=>{a[0]=cases.Length;a[1]=(string[])cases.Clone();return 0;};
         fake.ComHandlers["DatabaseTables.GetLoadCombinationsSelectedForDisplay"]=a=>{a[0]=combos.Length;a[1]=(string[])combos.Clone();return 0;};
         fake.ComHandlers["DatabaseTables.SetLoadCasesSelectedForDisplay"]=a=>
@@ -157,5 +157,55 @@ public sealed class NamedResultsRegressionTests
     {
         var fake=Fixture();Display(fake,false,false,true);
         Assert.Equal("error",Read(new EtabsToolHandlers(fake).GetStoryForces(Full)).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public void VerifiedZeroComboRosterNeverCallsUnsupportedDisplayComboMethods()
+    {
+        var fake=Fixture();fake.Combos=[];fake.ComboSelected.Clear();Display(fake,false,false);
+        fake.ComHandlers["DatabaseTables.GetLoadCombinationsSelectedForDisplay"]=_=>throw new InvalidOperationException("Getter must not be called");
+        fake.ComHandlers["DatabaseTables.SetLoadCombinationsSelectedForDisplay"]=_=>throw new InvalidOperationException("Setter must not be called");
+        var h=new EtabsToolHandlers(fake);
+        foreach(string name in new[]{Full,Quarter})
+            Assert.Equal("ok",Read(h.GetStoryForces(name)).GetProperty("status").GetString());
+        Assert.Equal("error",Read(h.GetStoryForces(NotRun)).GetProperty("status").GetString());
+        Assert.DoesNotContain(fake.ComCalls,c=>c.Method.Contains("CombinationsSelectedForDisplay",StringComparison.Ordinal));
+        Assert.All(fake.Cases,c=>Assert.True(fake.CaseSelected[c]));
+    }
+
+    [Fact]
+    public void NonemptyComboRosterDisplayErrorIsNotMasked()
+    {
+        var fake=Fixture();Display(fake,false,false);
+        fake.ComHandlers["DatabaseTables.GetLoadCombinationsSelectedForDisplay"]=_=>1;
+        Assert.Equal("error",Read(new EtabsToolHandlers(fake).GetStoryForces(Full)).GetProperty("status").GetString());
+        Assert.Contains(fake.ComCalls,c=>c.Method=="GetLoadCombinationsSelectedForDisplay");
+        Assert.DoesNotContain(fake.ComCalls,c=>c.Method=="SetLoadCombinationsSelectedForDisplay" || c.Method=="SetLoadCasesSelectedForDisplay" || c.Method=="GetTableForDisplayArray");
+    }
+
+    [Fact]
+    public void ChangedComboInventoryStopsWithoutDisplayComboSetter()
+    {
+        var fake=Fixture();fake.Combos=[];Display(fake,false,false);
+        fake.ComHandlers["DatabaseTables.GetLoadCasesSelectedForDisplay"]=a=>
+        {
+            fake.Combos=["ADDED"];a[0]=1;a[1]=new[]{Full};return 0;
+        };
+        Assert.Equal("error",Read(new EtabsToolHandlers(fake).GetStoryForces(Full)).GetProperty("status").GetString());
+        Assert.DoesNotContain(fake.ComCalls,c=>c.Method.Contains("CombinationsSelectedForDisplay",StringComparison.Ordinal)||c.Method=="GetTableForDisplayArray");
+    }
+
+    [Fact]
+    public void ZeroRosterRequiresSuccessfulNativeCountAndExactArray()
+    {
+        Assert.Empty(ComEtabsAdapter.ValidateOutputNameList(0,new object?[]{0,Array.Empty<string>()},"RespCombo"));
+        Assert.Empty(ComEtabsAdapter.ValidateOutputNameList(0,new object?[]{0,null},"RespCombo"));
+        Assert.Equal(new[]{"C1"},ComEtabsAdapter.ValidateOutputNameList(0,new object?[]{1,new[]{"C1"}},"RespCombo"));
+        Assert.Throws<InvalidOperationException>(()=>ComEtabsAdapter.ValidateOutputNameList(1,new object?[]{0,Array.Empty<string>()},"RespCombo"));
+        Assert.Throws<InvalidOperationException>(()=>ComEtabsAdapter.ValidateOutputNameList(null,new object?[]{0,null},"RespCombo"));
+        Assert.Throws<InvalidOperationException>(()=>ComEtabsAdapter.ValidateOutputNameList(0,new object?[]{1,Array.Empty<string>()},"RespCombo"));
+        Assert.Throws<InvalidOperationException>(()=>ComEtabsAdapter.ValidateOutputNameList(0,new object?[]{0,new[]{"C1"}},"RespCombo"));
+        Assert.Throws<InvalidOperationException>(()=>ComEtabsAdapter.ValidateOutputNameList(0,new object?[]{2,new[]{"C1","C1"}},"RespCombo"));
+        Assert.Throws<InvalidOperationException>(()=>ComEtabsAdapter.ValidateOutputNameList(0,new object?[]{1,null},"RespCombo"));
     }
 }

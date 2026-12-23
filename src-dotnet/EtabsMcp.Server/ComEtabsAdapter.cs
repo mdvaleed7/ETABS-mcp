@@ -669,8 +669,28 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         return Convert.ToInt32(InvokeCom("AreaObj", "SetModifiers", args, new[] { 1 }));
     }
 
-    public IReadOnlyList<string> GetLoadCaseNames() => GetNamedObjects(null, "LoadCases", 0);
-    public IReadOnlyList<string> GetLoadComboNames() => GetNamedObjects(null, "RespCombo", 0);
+    public IReadOnlyList<string> GetLoadCaseNames() => ReadOutputNameList("LoadCases");
+    public IReadOnlyList<string> GetLoadComboNames() => ReadOutputNameList("RespCombo");
+
+    private IReadOnlyList<string> ReadOutputNameList(string iface)
+    {
+        object?[] args={0,Array.Empty<string>()};
+        var rc=InvokeCom(iface,"GetNameList",args,[0,1]);
+        return ValidateOutputNameList(rc,args,iface);
+    }
+
+    // A verified zero inventory, never a failed display getter, proves no combinations exist.
+    // Null arrays are accepted only with an explicit successful zero count.
+    public static string[] ValidateOutputNameList(object? returnCode,object?[] args,string iface)
+    {
+        if(returnCode is not int rc || rc!=0 || args.Length!=2 || args[0] is not int count || count<0)
+            throw new InvalidOperationException($"{iface}.GetNameList failed or count unavailable.");
+        if(count==0 && args[1] is null)return [];
+        if(args[1] is not string[] names || names.Length!=count ||
+            names.Any(string.IsNullOrWhiteSpace) || names.Distinct(StringComparer.Ordinal).Count()!=count)
+            throw new InvalidOperationException($"{iface}.GetNameList returned incomplete or ambiguous inventory.");
+        return (string[])names.Clone();
+    }
 
     public (bool Selected, int ReturnCode) GetCaseSelectedForOutput(string name) => GetSelected("GetCaseSelectedForOutput", name);
     public (bool Selected, int ReturnCode) GetComboSelectedForOutput(string name) => GetSelected("GetComboSelectedForOutput", name);

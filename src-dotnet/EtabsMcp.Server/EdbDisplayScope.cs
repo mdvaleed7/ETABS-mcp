@@ -7,11 +7,13 @@ internal sealed class EdbDisplayScope : IDisposable
     private readonly IEtabsAdapter _adapter;
     private readonly string[] _originalCases, _originalCombos;
     private readonly (string Name,bool IsCase,bool Selected)[] _originalResultFlags;
+    private readonly bool _emptyComboRoster;
     private bool _changed;
 
     private EdbDisplayScope(IEtabsAdapter adapter,string[] cases,string[] combos)
     {
         _adapter=adapter;
+        _emptyComboRoster=combos.Length==0;
         _originalCases=ReadDisplay(true);
         _originalCombos=ReadDisplay(false);
         if (_originalCases.Any(c=>!cases.Contains(c,StringComparer.Ordinal)) ||
@@ -61,6 +63,15 @@ internal sealed class EdbDisplayScope : IDisposable
 
     private string[] ReadDisplay(bool isCase)
     {
+        if(!isCase && _emptyComboRoster)
+        {
+            // ETABS24 returns rc1 for display combo selection in the proven
+            // no-combination fixture. Do NOT call it or interpret any error.
+            // Re-read verified inventory each time; external changes fail closed.
+            if(_adapter.GetLoadComboNames().Count!=0)
+                throw new InvalidOperationException("Combination inventory changed during the result read.");
+            return [];
+        }
         string method=isCase?"GetLoadCasesSelectedForDisplay":"GetLoadCombinationsSelectedForDisplay";
         object?[] args={0,Array.Empty<string>()};
         RequireOk(_adapter.InvokeCom("DatabaseTables",method,args,[0,1]),method);
@@ -73,6 +84,8 @@ internal sealed class EdbDisplayScope : IDisposable
 
     private void WriteDisplay(bool isCase,string[] values)
     {
+        if(!isCase && _emptyComboRoster)
+            throw new InvalidOperationException("No combination roster exists; combination display setter prohibited.");
         string method=isCase?"SetLoadCasesSelectedForDisplay":"SetLoadCombinationsSelectedForDisplay";
         object?[] args={(string[])values.Clone()};
         RequireOk(_adapter.InvokeCom("DatabaseTables",method,args,[0]),method);
