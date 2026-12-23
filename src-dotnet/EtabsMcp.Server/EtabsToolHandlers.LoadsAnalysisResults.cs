@@ -537,7 +537,7 @@ public sealed partial class EtabsToolHandlers
         try
         {
             EnsureConnected();
-            using var selection = CsiOutputScope.Select(_etabs, caseOrCombo);
+            if (!string.IsNullOrWhiteSpace(caseOrCombo)) return ReadNamedStoryForces(caseOrCombo);
             var result = System.Text.Json.Nodes.JsonNode.Parse(GetTableData("Story Forces", "All")) as System.Text.Json.Nodes.JsonObject;
             if (result?["data"] is System.Text.Json.Nodes.JsonObject data)
             {
@@ -837,6 +837,12 @@ public sealed partial class EtabsToolHandlers
 
     private List<StoryDriftRow> ReadStrictStoryDrifts(IReadOnlyDictionary<string, string> requests)
     {
+        if (requests.Values.Any(v=>!string.IsNullOrWhiteSpace(v)))
+        {
+            if (requests.Values.Any(string.IsNullOrWhiteSpace))
+                throw new InvalidOperationException("Do not mix named and current-only result scopes.");
+            return ReadNamedStoryDrifts(requests);
+        }
         var storyList = _etabs.GetStoryNames();
         var stories = new HashSet<string>(storyList);
         if (stories.Count == 0 || stories.Count != storyList.Count || stories.Any(string.IsNullOrWhiteSpace))

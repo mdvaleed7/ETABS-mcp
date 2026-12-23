@@ -1,0 +1,161 @@
+using System.Globalization;
+using System.Text.Json;
+using EtabsMcp.Server;
+using Xunit;
+
+namespace EtabsMcp.Tests;
+
+public sealed class NamedResultsRegressionTests
+{
+    private const string Full="QA_X_FULL", Quarter="QA_X_QUARTER", NotRun="QA_X_NOT_RUN";
+    private static readonly string[] Stories=["QA_1","QA_2","QA_3"];
+    private static readonly double[] Ratios=[.004010400001456025,.009453111112324511,.011671866667394743];
+
+    private static FakeEtabsAdapter Fixture()
+    {
+        var fake=new FakeEtabsAdapter{Stories=Stories,Cases=["Dead","Live","Modal",Full,Quarter,NotRun],Combos=["EXISTING"],ModelLocked=true};
+        foreach(string c in fake.Cases)fake.CaseSelected[c]=true;
+        fake.ComboSelected["EXISTING"]=true;
+        fake.ComHandlers["Analyze.GetCaseStatus"]=a=>
+        {
+            a[0]=7;a[1]=fake.Cases.Append("~LLRF").ToArray();a[2]=new[]{1,1,1,4,4,1,4};return 0;
+        };
+        fake.ComHandlers["Results.BaseReact"]=a=>
+        {
+            a[0]=2;a[1]=new[]{Full,Quarter};a[2]=new[]{"Single Value","Single Value"};a[3]=new[]{0d,0d};
+            a[4]=new[]{60d,15d};for(int i=5;i<=9;i++)a[i]=new[]{0d,0d};return 0;
+        };
+        fake.OnGetDrifts=()=>
+        {
+            // Evidence control requires typed BaseReact identity before typed StoryDrifts.
+            Assert.Contains(fake.ComCalls,c=>c.Method=="BaseReact");
+            var rows=Stories.Select((s,i)=>new StoryDriftRow(s,Full,"Single Value",0,"X",Ratios[i]))
+                .Concat(Stories.Select((s,i)=>new StoryDriftRow(s,Quarter,"Single Value",0,"X",Ratios[i]/4))).ToArray();
+            return new(0,rows.Length,rows);
+        };
+        return fake;
+    }
+
+    private static JsonElement Read(string payload)=>JsonSerializer.Deserialize<JsonElement>(payload);
+
+    [Fact]
+    public void FinishedNamedDriftsScaleExactlyAndNotRunRefusesBeforeRead()
+    {
+        var adapter=Fixture();var h=new EtabsToolHandlers(adapter);
+        foreach(var(name,factor) in new[]{(Full,1d),(Quarter,.25d)})
+        {
+            var r=Read(h.GetStoryDrifts(name,"X",false));
+            Assert.Equal("ok",r.GetProperty("status").GetString());
+            var rows=r.GetProperty("data").GetProperty("drifts").EnumerateArray().ToArray();
+            Assert.Equal(3,rows.Length);
+            for(int i=0;i<rows.Length;i++)
+            {
+                Assert.Equal(name,rows[i].GetProperty("load_case").GetString());
+                Assert.Equal(Ratios[i]*factor,rows[i].GetProperty("drift_ratio").GetDouble(),12);
+            }
+        }
+        var calls=adapter.ComCalls.Count(c=>c.Method=="BaseReact");
+        Assert.Equal("error",Read(h.GetStoryDrifts(NotRun,"X",false)).GetProperty("status").GetString());
+        Assert.Equal(calls,adapter.ComCalls.Count(c=>c.Method=="BaseReact"));
+        Assert.Empty(adapter.SelectionCalls); // exact original flags all true, like native fixture.
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TemporaryNamedDriftSelectionRestoresAndMissingYZerosNotFabricated(bool fail)
+    {
+        var fake=Fixture();fake.CaseSelected[Full]=false;
+        fake.OnGetDrifts=()=>fail?new StoryDriftTableResult(1,0,[]):
+            new StoryDriftTableResult(0,3,Stories.Select((s,i)=>new StoryDriftRow(s,Full,"Single Value",0,"X",Ratios[i])).ToArray());
+        var h=new EtabsToolHandlers(fake);
+        Assert.Equal(fail?"error":"ok",Read(h.GetStoryDrifts(Full,"X",false)).GetProperty("status").GetString());
+        Assert.False(fake.CaseSelected[Full]);
+        Assert.All(fake.Cases.Where(c=>c!=Full),c=>Assert.True(fake.CaseSelected[c]));
+        Assert.True(fake.ComboSelected["EXISTING"]);
+        Assert.Equal("error",Read(h.GetStoryDrifts(Full,"Both",false)).GetProperty("status").GetString());
+        Assert.False(fake.CaseSelected[Full]);
+    }
+
+    [Fact]
+    public void NamedDriftRejectsMissingBaseIdentityAndUnverifiedSelection()
+    {
+        var fake=Fixture();fake.CaseSelected[Full]=false;
+        // Native setter reports success but does not actually select.
+        fake.OnSetCaseSelected=(_,_)=>0;
+        Assert.Equal("error",Read(new EtabsToolHandlers(fake).GetStoryDrifts(Full,"X",false)).GetProperty("status").GetString());
+        Assert.DoesNotContain(fake.ComCalls,c=>c.Method=="BaseReact");
+        fake.OnSetCaseSelected=null;
+        fake.ComHandlers["Results.BaseReact"]=a=>{a[0]=1;a[1]=new[]{Quarter};a[2]=new[]{"Single Value"};a[3]=new[]{0d};return 0;};
+        Assert.Equal("error",Read(new EtabsToolHandlers(fake).GetStoryDrifts(Full,"X",false)).GetProperty("status").GetString());
+        Assert.False(fake.CaseSelected[Full]);
+    }
+
+    private static void Display(FakeEtabsAdapter fake,bool corrupt,bool failRead,bool failRestore=false)
+    {
+        string[] cases=[Full,Quarter,NotRun], combos=["EXISTING"];
+        fake.ComHandlers["DatabaseTables.GetLoadCasesSelectedForDisplay"]=a=>{a[0]=cases.Length;a[1]=(string[])cases.Clone();return 0;};
+        fake.ComHandlers["DatabaseTables.GetLoadCombinationsSelectedForDisplay"]=a=>{a[0]=combos.Length;a[1]=(string[])combos.Clone();return 0;};
+        fake.ComHandlers["DatabaseTables.SetLoadCasesSelectedForDisplay"]=a=>
+        {
+            var target=(string[])a[0]!;
+            if(failRestore&&target.Length>1)return 1;
+            cases=(string[])target.Clone();
+            foreach(var c in fake.Cases)fake.CaseSelected[c]=cases.Contains(c);
+            return 0;
+        };
+        fake.ComHandlers["DatabaseTables.SetLoadCombinationsSelectedForDisplay"]=a=>
+        {
+            combos=(string[])((string[])a[0]!).Clone();
+            fake.ComboSelected["EXISTING"]=combos.Contains("EXISTING");
+            return 0;
+        };
+        fake.ComHandlers["DatabaseTables.GetTableForDisplayArray"]=a=>
+        {
+            string name=Assert.Single(cases);Assert.Empty(combos);
+            if(failRead)return 1;
+            var scale=name==Full?4d:1d;
+            string F(double d)=>(d*scale).ToString(CultureInfo.InvariantCulture);
+            a[4]=new[]{"Story","OutputCase","CaseType","Location","P","VX","VY","T","MX","MY"};
+            var rows=Stories.SelectMany((s,i)=>new[]{
+                new[]{s,corrupt?NotRun:name,"LinStatic","Top","0",F(-new[]{15d,12.5,7.5}[i]),"0","0","0",F(-new[]{60d,22.5,0}[i])},
+                new[]{s,name,"LinStatic","Bottom","0",F(-new[]{15d,12.5,7.5}[i]),"0","0","0",F(-new[]{105d,60,22.5}[i])}
+            }).ToArray();
+            a[5]=rows.Length;a[6]=rows.SelectMany(x=>x).ToArray();return 0;
+        };
+    }
+
+    [Theory]
+    [InlineData(false,false)]
+    [InlineData(true,false)]
+    [InlineData(false,true)]
+    public void StoryForcesUsesSeparateDisplayScopeExactCaseAndRestoresBoth(bool corrupt,bool failRead)
+    {
+        var fake=Fixture();Display(fake,corrupt,failRead);var h=new EtabsToolHandlers(fake);
+        foreach(var(name,scale) in new[]{(Full,4d),(Quarter,1d)})
+        {
+            var read=Read(h.GetStoryForces(name));
+            Assert.Equal(!corrupt&&!failRead?"ok":"error",read.GetProperty("status").GetString());
+            if(!corrupt&&!failRead)
+            {
+                var rows=read.GetProperty("data").GetProperty("rows").EnumerateArray().ToArray();
+                Assert.Equal(6,rows.Length);
+                Assert.All(rows,row=>Assert.Equal(name,row.GetProperty("OutputCase").GetString()));
+                Assert.Equal((-15*scale).ToString(CultureInfo.InvariantCulture),rows[0].GetProperty("VX").GetString());
+                Assert.Equal((-105*scale).ToString(CultureInfo.InvariantCulture),rows[1].GetProperty("MY").GetString());
+            }
+            Assert.All(fake.Cases,c=>Assert.True(fake.CaseSelected[c]));
+            Assert.True(fake.ComboSelected["EXISTING"]);
+        }
+        int prior=fake.ComCalls.Count(c=>c.Method=="GetTableForDisplayArray");
+        Assert.Equal("error",Read(h.GetStoryForces(NotRun)).GetProperty("status").GetString());
+        Assert.Equal(prior,fake.ComCalls.Count(c=>c.Method=="GetTableForDisplayArray"));
+    }
+
+    [Fact]
+    public void UnverifiedRestoreRejectsOtherwiseValidForces()
+    {
+        var fake=Fixture();Display(fake,false,false,true);
+        Assert.Equal("error",Read(new EtabsToolHandlers(fake).GetStoryForces(Full)).GetProperty("status").GetString());
+    }
+}

@@ -7,6 +7,7 @@ namespace EtabsMcp.Tests;
 internal sealed class FakeEtabsAdapter : IEtabsAdapter
 {
     public bool IsConnected { get; set; } = true;
+    public bool ModelLocked { get; set; }
     public bool DetachCalled { get; private set; }
     public int AttachCalls {get; private set;}
     public bool ApplicationExitCalled { get; private set; }
@@ -56,7 +57,7 @@ internal sealed class FakeEtabsAdapter : IEtabsAdapter
     };
 
     public EtabsStatus GetStatus() => new(
-        IsConnected, "Sample.edb", false, VersionString, MajorVersion,
+        IsConnected, "Sample.edb", ModelLocked, VersionString, MajorVersion,
         "AttachedToExisting", "kN_m_C", DiscoverInstalledVersions());
 
     public IReadOnlyList<string> GetStoryNames() => Stories;
@@ -281,7 +282,14 @@ public class EtabsMcpTests
     [Fact]
     public void DriftCheck_Verifies_SignedBoundary_Restores_Selection_And_Rejects_Corrupt_Data()
     {
-        var fake = new FakeEtabsAdapter();
+        var fake = new FakeEtabsAdapter { ModelLocked = true };
+        fake.ComHandlers["Analyze.GetCaseStatus"] = a => { a[0]=1;a[1]=new[]{"EQX"};a[2]=new[]{4};return 0; };
+        fake.ComHandlers["Results.BaseReact"] = a =>
+        {
+            a[0]=2;a[1]=new[]{"EQX","EQY"};a[2]=new[]{"Max","Max"};a[3]=new[]{1d,1d};
+            for(int i=4;i<=9;i++)a[i]=new[]{0d,0d};
+            return 0;
+        };
         var handlers = new EtabsToolHandlers(fake);
 
         string json = handlers.CheckIs1893Drift("EQX", "EQY", new Dictionary<string, double> { ["L1"] = 3.0 });
