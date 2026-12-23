@@ -1,24 +1,25 @@
 namespace EtabsMcp.Server;
 
-// DatabaseTables display scope is distinct API surface from Results.Setup.
-// Because installed CSI versions may couple state, capture and verify both.
+// Read-only snapshot of actual DatabaseTables display scope and Results.Setup.
+// Native ETABS24 failed to restore display cases after a temporary write.
+// Never call a selection setter; require the operator's existing display scope.
 internal sealed class EdbDisplayScope : IDisposable
 {
     private readonly IEtabsAdapter _adapter;
-    private readonly string[] _originalCases, _originalCombos;
+    private readonly string[] _cases, _combos, _displayCases, _displayCombos;
     private readonly (string Name,bool IsCase,bool Selected)[] _originalResultFlags;
-    private readonly bool _emptyComboRoster;
-    private bool _changed;
 
     private EdbDisplayScope(IEtabsAdapter adapter,string[] cases,string[] combos)
     {
         _adapter=adapter;
-        _emptyComboRoster=combos.Length==0;
-        _originalCases=ReadDisplay(true);
-        _originalCombos=ReadDisplay(false);
-        if (_originalCases.Any(c=>!cases.Contains(c,StringComparer.Ordinal)) ||
-            _originalCombos.Any(c=>!combos.Contains(c,StringComparer.Ordinal)))
-            throw new InvalidOperationException("Display selection includes unknown cases/combos; cannot safely restore.");
+        _cases=(string[])cases.Clone();
+        _combos=(string[])combos.Clone();
+        VerifyInventory();
+        _displayCases=ReadDisplay(true);
+        _displayCombos=ReadDisplay(false);
+        if (_displayCases.Any(c=>!cases.Contains(c,StringComparer.Ordinal)) ||
+            _displayCombos.Any(c=>!combos.Contains(c,StringComparer.Ordinal)))
+            throw new InvalidOperationException("Display selection includes unknown cases/combos; results NOT CHECKED.");
         _originalResultFlags=cases.Select(n=>(n,true,ReadResultFlag(n,true)))
             .Concat(combos.Select(n=>(n,false,ReadResultFlag(n,false)))).ToArray();
     }
@@ -26,34 +27,23 @@ internal sealed class EdbDisplayScope : IDisposable
     internal static EdbDisplayScope Select(IEtabsAdapter adapter,string[] cases,string[] combos,string name,bool isCase)
     {
         var scope=new EdbDisplayScope(adapter,cases,combos);
-        try
-        {
-            string[] desiredCases=isCase?[name]:[];
-            string[] desiredCombos=isCase?[]:[name];
-            if (!Equal(scope._originalCases,desiredCases))
-            {
-                scope._changed=true; // Setters can fail after altering vendor state.
-                scope.WriteDisplay(true,desiredCases);
-            }
-            if (!Equal(scope.ReadDisplay(false),desiredCombos))
-            {
-                scope._changed=true;
-                scope.WriteDisplay(false,desiredCombos);
-            }
-            scope.VerifySelected(name,isCase);
-            return scope;
-        }
-        catch { scope.Dispose(); throw; }
+        scope.VerifySelected(name,isCase);
+        return scope;
     }
+
+    internal bool ContainsDisplayedOutput(string name) =>
+        _displayCases.Contains(name,StringComparer.Ordinal)||_displayCombos.Contains(name,StringComparer.Ordinal);
 
     internal void VerifySelected(string name,bool isCase)
     {
-        if (!Equal(ReadDisplay(true),isCase?[name]:[]) || !Equal(ReadDisplay(false),isCase?[]:[name]))
-            throw new InvalidOperationException("DatabaseTables display selection did not match exact named case/combination.");
+        VerifyUnchanged();
+        if (!(isCase?_displayCases:_displayCombos).Contains(name,StringComparer.Ordinal))
+            throw new InvalidOperationException("Requested exact output is not in the existing ETABS DatabaseTables display selection. Select it manually in ETABS and retry; results NOT CHECKED. MCP did not change selections.");
     }
 
     private static bool Equal(string[] a,string[] b) =>
-        a.Length==b.Length && a.ToHashSet(StringComparer.Ordinal).SetEquals(b);
+        a.Length==b.Length && a.Distinct(StringComparer.Ordinal).Count()==a.Length &&
+        b.Distinct(StringComparer.Ordinal).Count()==b.Length && a.ToHashSet(StringComparer.Ordinal).SetEquals(b);
 
     private static void RequireOk(object? ret,string operation)
     {
@@ -61,13 +51,19 @@ internal sealed class EdbDisplayScope : IDisposable
             throw new InvalidOperationException(operation+" failed ("+(ret?.ToString()??"no return code")+").");
     }
 
+    private void VerifyInventory()
+    {
+        if(!Equal(_adapter.GetLoadCaseNames().ToArray(),_cases)||
+            !Equal(_adapter.GetLoadComboNames().ToArray(),_combos))
+            throw new InvalidOperationException("Output case/combination inventory changed during table query; results NOT CHECKED.");
+    }
+
     private string[] ReadDisplay(bool isCase)
     {
-        if(!isCase && _emptyComboRoster)
+        if(!isCase && _combos.Length==0)
         {
-            // ETABS24 returns rc1 for display combo selection in the proven
-            // no-combination fixture. Do NOT call it or interpret any error.
-            // Re-read verified inventory each time; external changes fail closed.
+            // Successful exact zero inventory, NOT a failed display getter,
+            // establishes that no combo can be selected.
             if(_adapter.GetLoadComboNames().Count!=0)
                 throw new InvalidOperationException("Combination inventory changed during the result read.");
             return [];
@@ -82,15 +78,6 @@ internal sealed class EdbDisplayScope : IDisposable
         return (string[])values.Clone();
     }
 
-    private void WriteDisplay(bool isCase,string[] values)
-    {
-        if(!isCase && _emptyComboRoster)
-            throw new InvalidOperationException("No combination roster exists; combination display setter prohibited.");
-        string method=isCase?"SetLoadCasesSelectedForDisplay":"SetLoadCombinationsSelectedForDisplay";
-        object?[] args={(string[])values.Clone()};
-        RequireOk(_adapter.InvokeCom("DatabaseTables",method,args,[0]),method);
-    }
-
     private bool ReadResultFlag(string name,bool isCase)
     {
         var(selected,rc)=isCase?_adapter.GetCaseSelectedForOutput(name):_adapter.GetComboSelectedForOutput(name);
@@ -98,34 +85,14 @@ internal sealed class EdbDisplayScope : IDisposable
         return selected;
     }
 
-    public void Dispose()
+    private void VerifyUnchanged()
     {
-        if (!_changed)
-        {
-            if(!Equal(ReadDisplay(true),_originalCases)||!Equal(ReadDisplay(false),_originalCombos)||
-                _originalResultFlags.Any(f=>ReadResultFlag(f.Name,f.IsCase)!=f.Selected))
-                throw new InvalidOperationException("Output selection changed during read; results NOT CHECKED.");
-            return;
-        }
-        _changed=false;
-        var failures=new List<string>();
-        void Attempt(Action action,string label)
-        {
-            try{action();}catch{failures.Add(label);}
-        }
-        Attempt(()=> {if(!Equal(ReadDisplay(true),_originalCases))WriteDisplay(true,_originalCases);},"display cases");
-        Attempt(()=> {if(!Equal(ReadDisplay(false),_originalCombos))WriteDisplay(false,_originalCombos);},"display combinations");
-        foreach(var flag in _originalResultFlags)
-            Attempt(()=>
-            {
-                if(ReadResultFlag(flag.Name,flag.IsCase)==flag.Selected)return;
-                int rc=flag.IsCase?_adapter.SetCaseSelectedForOutput(flag.Name,flag.Selected):_adapter.SetComboSelectedForOutput(flag.Name,flag.Selected);
-                RequireOk(rc,"Restore Results.Setup flag");
-            },"result flag "+flag.Name);
-        Attempt(()=> {if(!Equal(ReadDisplay(true),_originalCases)||!Equal(ReadDisplay(false),_originalCombos))
-            throw new InvalidOperationException();},"display readback");
-        Attempt(()=> {if(_originalResultFlags.Any(f=>ReadResultFlag(f.Name,f.IsCase)!=f.Selected))
-            throw new InvalidOperationException();},"result flag readback");
-        if(failures.Count>0)throw new InvalidOperationException("Output restoration unverified: "+string.Join(", ",failures)+". Results NOT CHECKED.");
+        VerifyInventory();
+        if(!Equal(ReadDisplay(true),_displayCases)||!Equal(ReadDisplay(false),_displayCombos)||
+            _originalResultFlags.Any(f=>ReadResultFlag(f.Name,f.IsCase)!=f.Selected))
+            throw new InvalidOperationException("ETABS output selection changed during read; results NOT CHECKED. MCP did not write selections; check the current application state.");
     }
+
+    // No restoring setter is used. A changed or unreadable state throws, including on table read failure.
+    public void Dispose()=>VerifyUnchanged();
 }

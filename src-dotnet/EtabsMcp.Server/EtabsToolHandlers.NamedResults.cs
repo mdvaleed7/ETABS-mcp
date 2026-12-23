@@ -176,8 +176,13 @@ public sealed partial class EtabsToolHandlers
             string[] mandatory = ["Story","OutputCase","Location","P","VX","VY","T","MX","MY"];
             if (mandatory.Any(f => !fields.Contains(f,StringComparer.Ordinal)))
                 throw new InvalidOperationException("Story Forces table omits required identity or force fields.");
-            var rows = Enumerable.Range(0,n).Select(r => fields.Select((key,c)=>(key,value:data[r*fields.Length+c]))
+            var displayRows = Enumerable.Range(0,n).Select(r => fields.Select((key,c)=>(key,value:data[r*fields.Length+c]))
                 .ToDictionary(x=>x.key,x=>x.value,StringComparer.Ordinal)).ToArray();
+            if(displayRows.Any(row=>!scope.ContainsDisplayedOutput(row["OutputCase"])))
+                throw new InvalidOperationException("Table returned an output outside the verified existing display scope; results NOT CHECKED.");
+            var rows=displayRows.Where(row=>row["OutputCase"]==name).ToArray();
+            if(rows.Length==0)
+                throw new InvalidOperationException("No exact requested case rows returned by the existing display table; results NOT CHECKED.");
             var stories = _etabs.GetStoryNames();
             if (stories.Count == 0 || stories.Any(string.IsNullOrWhiteSpace) || stories.Distinct(StringComparer.Ordinal).Count() != stories.Count ||
                 rows.Any(row=>row["OutputCase"] != name || !stories.Contains(row["Story"],StringComparer.Ordinal) ||
@@ -187,7 +192,7 @@ public sealed partial class EtabsToolHandlers
                 throw new InvalidOperationException("Incomplete, stale, or nonnumeric named Story Forces result.");
             scope.VerifySelected(name,isCase);
             response=Ok(new { table_key="Story Forces",fields,rows,model_display_units=model.PresentUnits,
-                requested_case_or_combination=name },$"Retrieved {n} verified named rows from 'Story Forces'.");
+                requested_case_or_combination=name,display_total_rows=n },$"Retrieved {rows.Length} verified named rows from existing 'Story Forces' display.");
         }
         VerifyNamedResultModel(model);
         if (isCase) RequireFinishedCase(name);

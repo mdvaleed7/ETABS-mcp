@@ -91,45 +91,36 @@ public sealed class NamedResultsRegressionTests
         Assert.False(fake.CaseSelected[Full]);
     }
 
-    private static void Display(FakeEtabsAdapter fake,bool corrupt,bool failRead,bool failRestore=false)
+    private static void Display(FakeEtabsAdapter fake,bool corrupt,bool failRead,bool changeDuringRead=false)
     {
-        string[] cases=[Full,Quarter,NotRun], combos=fake.Combos.ToArray();
+        string[] cases=[Full,Quarter], combos=fake.Combos.ToArray();
         fake.ComHandlers["DatabaseTables.GetLoadCasesSelectedForDisplay"]=a=>{a[0]=cases.Length;a[1]=(string[])cases.Clone();return 0;};
         fake.ComHandlers["DatabaseTables.GetLoadCombinationsSelectedForDisplay"]=a=>{a[0]=combos.Length;a[1]=(string[])combos.Clone();return 0;};
-        fake.ComHandlers["DatabaseTables.SetLoadCasesSelectedForDisplay"]=a=>
-        {
-            var target=(string[])a[0]!;
-            if(failRestore&&target.Length>1)return 1;
-            cases=(string[])target.Clone();
-            foreach(var c in fake.Cases)fake.CaseSelected[c]=cases.Contains(c);
-            return 0;
-        };
-        fake.ComHandlers["DatabaseTables.SetLoadCombinationsSelectedForDisplay"]=a=>
-        {
-            combos=(string[])((string[])a[0]!).Clone();
-            fake.ComboSelected["EXISTING"]=combos.Contains("EXISTING");
-            return 0;
-        };
+        fake.ComHandlers["DatabaseTables.SetLoadCasesSelectedForDisplay"]=_=>throw new InvalidOperationException("No selection setter allowed.");
+        fake.ComHandlers["DatabaseTables.SetLoadCombinationsSelectedForDisplay"]=_=>throw new InvalidOperationException("No selection setter allowed.");
         fake.ComHandlers["DatabaseTables.GetTableForDisplayArray"]=a=>
         {
-            string name=Assert.Single(cases);Assert.Empty(combos);
             if(failRead)return 1;
-            var scale=name==Full?4d:1d;
-            string F(double d)=>(d*scale).ToString(CultureInfo.InvariantCulture);
             a[4]=new[]{"Story","OutputCase","CaseType","Location","P","VX","VY","T","MX","MY"};
-            var rows=Stories.SelectMany((s,i)=>new[]{
-                new[]{s,corrupt?NotRun:name,"LinStatic","Top","0",F(-new[]{15d,12.5,7.5}[i]),"0","0","0",F(-new[]{60d,22.5,0}[i])},
-                new[]{s,name,"LinStatic","Bottom","0",F(-new[]{15d,12.5,7.5}[i]),"0","0","0",F(-new[]{105d,60,22.5}[i])}
+            var rows=cases.SelectMany(name=>
+            {
+                var scale=name==Full?4d:1d;
+                string F(double d)=>(d*scale).ToString(CultureInfo.InvariantCulture);
+                return Stories.SelectMany((s,i)=>new[]{
+                    new[]{s,corrupt?NotRun:name,"LinStatic","Top","0",F(-new[]{15d,12.5,7.5}[i]),"0","0","0",F(-new[]{60d,22.5,0}[i])},
+                    new[]{s,name,"LinStatic","Bottom","0",F(-new[]{15d,12.5,7.5}[i]),"0","0","0",F(-new[]{105d,60,22.5}[i])}
+                });
             }).ToArray();
-            a[5]=rows.Length;a[6]=rows.SelectMany(x=>x).ToArray();return 0;
+            a[5]=rows.Length;a[6]=rows.SelectMany(x=>x).ToArray();
+            if(changeDuringRead)cases=[Quarter];
+            return 0;
         };
     }
-
     [Theory]
     [InlineData(false,false)]
     [InlineData(true,false)]
     [InlineData(false,true)]
-    public void StoryForcesUsesSeparateDisplayScopeExactCaseAndRestoresBoth(bool corrupt,bool failRead)
+    public void StoryForcesFiltersExistingDisplayScopeWithoutMutation(bool corrupt,bool failRead)
     {
         var fake=Fixture();Display(fake,corrupt,failRead);var h=new EtabsToolHandlers(fake);
         foreach(var(name,scale) in new[]{(Full,4d),(Quarter,1d)})
@@ -140,6 +131,7 @@ public sealed class NamedResultsRegressionTests
             {
                 var rows=read.GetProperty("data").GetProperty("rows").EnumerateArray().ToArray();
                 Assert.Equal(6,rows.Length);
+                Assert.Equal(12,read.GetProperty("data").GetProperty("display_total_rows").GetInt32());
                 Assert.All(rows,row=>Assert.Equal(name,row.GetProperty("OutputCase").GetString()));
                 Assert.Equal((-15*scale).ToString(CultureInfo.InvariantCulture),rows[0].GetProperty("VX").GetString());
                 Assert.Equal((-105*scale).ToString(CultureInfo.InvariantCulture),rows[1].GetProperty("MY").GetString());
@@ -150,13 +142,43 @@ public sealed class NamedResultsRegressionTests
         int prior=fake.ComCalls.Count(c=>c.Method=="GetTableForDisplayArray");
         Assert.Equal("error",Read(h.GetStoryForces(NotRun)).GetProperty("status").GetString());
         Assert.Equal(prior,fake.ComCalls.Count(c=>c.Method=="GetTableForDisplayArray"));
+        Assert.Empty(fake.SelectionCalls);
+        Assert.DoesNotContain(fake.ComCalls,c=>c.Method.StartsWith("SetLoad",StringComparison.Ordinal));
     }
 
     [Fact]
-    public void UnverifiedRestoreRejectsOtherwiseValidForces()
+    public void ChangedExistingDisplayRejectsOtherwiseValidForces()
     {
         var fake=Fixture();Display(fake,false,false,true);
         Assert.Equal("error",Read(new EtabsToolHandlers(fake).GetStoryForces(Full)).GetProperty("status").GetString());
+        Assert.Empty(fake.SelectionCalls);
+        Assert.DoesNotContain(fake.ComCalls,c=>c.Method.StartsWith("SetLoad",StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void FinishedButUndisplayedCaseRefusesBeforeAnyTableRead()
+    {
+        var fake=Fixture();Display(fake,false,false);
+        fake.ComHandlers["DatabaseTables.GetLoadCasesSelectedForDisplay"]=a=>{a[0]=1;a[1]=new[]{Quarter};return 0;};
+        var result=Read(new EtabsToolHandlers(fake).GetStoryForces(Full));
+        Assert.Equal("error",result.GetProperty("status").GetString());
+        Assert.Contains("Select it manually",result.GetProperty("error").GetString());
+        Assert.Empty(fake.SelectionCalls);
+        Assert.DoesNotContain(fake.ComCalls,c=>c.Method=="GetTableForDisplayArray" || c.Method.StartsWith("SetLoad",StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MissingOneExactStoryLocationRejectsWithoutSelectionWrites()
+    {
+        var fake=Fixture();Display(fake,false,false);
+        fake.ComHandlers["DatabaseTables.GetTableForDisplayArray"]=a=>
+        {
+            a[4]=new[]{"Story","OutputCase","Location","P","VX","VY","T","MX","MY"};
+            a[5]=1;a[6]=new[]{"QA_1",Full,"Top","0","-60","0","0","0","-240"};return 0;
+        };
+        Assert.Equal("error",Read(new EtabsToolHandlers(fake).GetStoryForces(Full)).GetProperty("status").GetString());
+        Assert.Empty(fake.SelectionCalls);
+        Assert.DoesNotContain(fake.ComCalls,c=>c.Method.StartsWith("SetLoad",StringComparison.Ordinal));
     }
 
     [Fact]
