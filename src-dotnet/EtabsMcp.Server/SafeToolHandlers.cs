@@ -88,6 +88,7 @@ public sealed partial class SafeToolHandlers
     public string GetStatus()
     {
         if (_autoAttach && !_safe.IsConnected) _safe.AttachToRunning(out _);
+        try { (_safe as ComEtabsAdapter)?.ValidateSafeTarget(); } catch(Exception ex) { return Err(ex.Message); }
         var st = _safe.GetStatus();
         return Ok(new
         {

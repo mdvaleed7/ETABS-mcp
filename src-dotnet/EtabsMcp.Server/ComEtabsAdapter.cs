@@ -57,6 +57,8 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     };
 
     private readonly CsiProductSpec _product;
+    private readonly SafeSessionTarget? _safeTarget;
+    private SafeProcessIdentity? _boundSafeProcess;
     private readonly object _comSync = new();
     private object? _etabsObject;
     private object? _sapModel;
@@ -65,9 +67,9 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
     private string? _detectedVersion;
     private int? _detectedMajorVersion;
 
-    public ComEtabsAdapter(CsiProductSpec? product = null) => _product = product ?? CsiProductSpec.Etabs;
+    public ComEtabsAdapter(CsiProductSpec? product = null, SafeSessionTarget? safeTarget = null) { _product = product ?? CsiProductSpec.Etabs; _safeTarget = safeTarget; }
 
-    public static ComEtabsAdapter CreateSafe() => new(CsiProductSpec.Safe);
+    public static ComEtabsAdapter CreateSafe(SafeSessionTarget? target = null) => new(CsiProductSpec.Safe, target);
 
     public CsiProductSpec Product => _product;
     public bool IsConnected { get { lock (_comSync) return _sapModel is not null; } }
@@ -122,6 +124,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         {
             if (_sapModel is not null)
             {
+                try { ValidateSafeTarget(); } catch(Exception ex) { Detach(); message=ex.Message; return false; }
                 message = $"Already connected to {_product.ProductName} ({_detectedVersion ?? "active session"}).";
                 return true;
             }
@@ -131,6 +134,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
                 return false;
             }
 
+            if (_product == CsiProductSpec.Safe) return AttachVerifiedSafeProcess(out message);
             string? bindingFailure = null;
             // Strategy 1: Direct OLE GetActiveObject on verified CSI running object ProgID
             try
@@ -192,10 +196,72 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
         }
     }
 
+    [SupportedOSPlatform("windows")]
+    private bool AttachVerifiedSafeProcess(out string message)
+    {
+        try
+        {
+            int pid = _safeTarget?.ProcessId ?? SafeProcessIdentity.UniquePid(SafeProcessIdentity.VisiblePids());
+            var witness = SafeProcessIdentity.Read(pid);
+            if (!DiscoverInstalledVersions().Any(v => string.Equals(v.ExecutablePath,witness.Exe,StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("SAFE executable does not match an installed CSI product path.");
+            if (_safeTarget is not null)
+            {
+                if (witness.StartUtcTicks != _safeTarget.StartUtcTicks ||
+                    !string.Equals(Path.GetFileName(Path.GetDirectoryName(witness.Exe)), "SAFE 22",StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Exact SAFE22 PID or process-start identity mismatch.");
+                _safeTarget.VerifyFile();
+            }
+            var (helperType,_) = ResolveHelperType();
+            if (helperType is null) throw new InvalidOperationException("SAFE Helper ProgID unavailable.");
+            var helper = Activator.CreateInstance(helperType) ?? throw new InvalidOperationException("SAFE Helper unavailable.");
+            object? obj;
+            try
+            {
+                // Installed publisher SAFEv1.cHelper.GetObjectProcess(string,int), never GetObject/ROT fallback.
+                var contract=Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(witness.Exe)!,"SAFEv1.dll"))
+                    .GetType("SAFEv1.cHelper",throwOnError:true)!;
+                var method=contract.GetMethod("GetObjectProcess",new[]{typeof(string),typeof(int)})
+                    ?? throw new MissingMethodException("SAFEv1.cHelper","GetObjectProcess");
+                obj=method.Invoke(helper,new object[]{_product.ObjectProgId,pid});
+            }
+            finally { if(Marshal.IsComObject(helper))Marshal.ReleaseComObject(helper); }
+            if(obj is null)throw new InvalidOperationException("SAFE PID-specific helper returned no object.");
+            if(!BindEtabsObject(obj,$"AttachedToExistingPid:{pid}",out message))return false;
+            _boundSafeProcess=witness;
+            ValidateSafeTarget();
+            if(_safeTarget is null && SafeProcessIdentity.UniquePid(SafeProcessIdentity.VisiblePids())!=pid)
+                throw new InvalidOperationException("SAFE process roster changed during attachment.");
+            return true;
+        }
+        catch(Exception ex)
+        {
+            Detach();
+            message=$"SAFE exact attachment refused: {DescribeDispatchFailure(ex)} No fallback or launch.";
+            return false;
+        }
+    }
+
+    public void ValidateSafeTarget()
+    {
+        lock(_comSync)
+        {
+            if(_product!=CsiProductSpec.Safe || _boundSafeProcess is null)return;
+            if(SafeProcessIdentity.Read(_boundSafeProcess.Pid)!=_boundSafeProcess)
+                throw new InvalidOperationException("SAFE process identity changed.");
+            if(_safeTarget is not null)
+            {
+                _safeTarget.VerifyStatus(GetStatus());
+                _safeTarget.VerifyFile();
+            }
+        }
+    }
+
     public bool ConnectOrLaunch(bool attachToExisting, string? preferredVersion, string? programPath, out string message)
     {
         lock (_comSync)
         {
+            if (_safeTarget is not null) return AttachToRunning(out message);
             if (attachToExisting && AttachToRunning(out message))
         {
             if (!string.IsNullOrWhiteSpace(preferredVersion) &&
@@ -409,6 +475,7 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
                 if (_etabsObject is not null && Marshal.IsComObject(_etabsObject))
                     Marshal.ReleaseComObject(_etabsObject);
             }
+            _boundSafeProcess = null;
             _sapModel = null;
             _sapModelInterface = null;
             _etabsObject = null;

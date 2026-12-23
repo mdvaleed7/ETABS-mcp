@@ -9,15 +9,18 @@ public sealed class McpSafetyPolicy
     private readonly string? _modelCopy;
     private readonly string? _pluginWorkspace;
     private readonly string? _trustedProject;
+    private readonly bool _safeTargetContextOnly;
 
-    private McpSafetyPolicy(string? modelCopy = null, string? pluginWorkspace = null, string? trustedProject = null)
+    private McpSafetyPolicy(string? modelCopy = null, string? pluginWorkspace = null, string? trustedProject = null, bool safeTargetContextOnly = false)
     {
         _modelCopy = modelCopy;
         _pluginWorkspace = pluginWorkspace;
         _trustedProject = trustedProject;
+        _safeTargetContextOnly = safeTargetContextOnly;
     }
 
     public static McpSafetyPolicy ReadOnly { get; } = new();
+    internal bool SafeTargetContextOnly => _safeTargetContextOnly;
 
     private static readonly HashSet<string> ReadTools = new(StringComparer.Ordinal)
     {
@@ -188,11 +191,12 @@ public sealed class McpSafetyPolicy
         }
         if (project is not null && (workspace is null || !Inside(workspace, project)))
             throw new ArgumentException("The reviewed plugin project must be inside the explicitly configured plugin workspace.");
-        return new McpSafetyPolicy(model, workspace, project);
+        return new McpSafetyPolicy(model, workspace, project, SafeSessionTarget.Parse(args,safe) is not null);
     }
 
     public string? AuthorizeLegacy(string name, JsonObject arguments, Func<EtabsStatus> status)
     {
+        if (_safeTargetContextOnly && name is not ("safe_connect" or "safe_get_status" or "safe_get_model_context")) return "Exact SAFE witness startup is context/status only; no model or output selection operations.";
         if (!IsClassified(name)) return $"Unknown or unclassified tool '{name}'.";
         if (name is "etabs_new_model" or "safe_new_model" or "etabs_open_model" or "safe_open_model" or
             "etabs_save_model" or "safe_save_model" or "etabs_close_model" or "safe_close_model")

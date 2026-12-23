@@ -59,11 +59,11 @@ public sealed class SafeMcpStdioServer
                 {
                     protocolVersion = "2024-11-05",
                     capabilities = new { tools = new { listChanged = false }, resources = new { subscribe = false, listChanged = false } },
-                    instructions = McpContext.Instructions("safe", _profile),
+                    instructions = _safety.SafeTargetContextOnly ? "Exact startup SAFE22 PID/FDB witness: call safe_connect, safe_get_status, safe_get_model_context only. Model and output selections are read-only; no engineering PASS." : McpContext.Instructions("safe", _profile),
                     serverInfo = new { name = "csi-safe-mcp-dotnet", version = McpRequest.ServerVersion }
                 }),
                 "ping" => JsonResult(id, new { }),
-                "tools/list" => JsonResult(id, new { tools = McpContext.Filter(BuildToolList(), _profile) }),
+                "tools/list" => JsonResult(id, new { tools = _safety.SafeTargetContextOnly ? BuildToolList().Where(t => JsonSerializer.SerializeToElement(t).GetProperty("name").GetString() is "safe_connect" or "safe_get_status" or "safe_get_model_context").ToArray() : McpContext.Filter(BuildToolList(), _profile) }),
                 "resources/list" => McpContext.ValidResourceList(parameters)
                     ? JsonResult(id, McpContext.ListResources("safe", _profile))
                     : JsonError(id, -32602, "Invalid resource cursor or parameters"),

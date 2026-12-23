@@ -27,6 +27,7 @@ if (wantHelp)
     Console.WriteLine("  (no args, piped stdin)   Run MCP JSON-RPC 2.0 server over stdio");
     Console.WriteLine("  --tool-profile all|review|results  Optional fixed tool scope; default all.");
     Console.WriteLine("  --no-auto-attach          Disable implicit attachment; explicit connect required.");
+    Console.WriteLine("  Exact SAFE witness: --safe-target-pid PID --safe-target-start-ticks TICKS --safe-target-model FDB --safe-target-sha256 HASH --safe-target-units UNITS --safe-target-locked true|false (requires --no-auto-attach; context/status only).");
     Console.WriteLine("  --write-model-copy PATH    Permit model writes only in a manually opened *.mcp-copy.edb/.fdb.");
     Console.WriteLine("  --plugin-workspace PATH    Allow scaffolding into new folders in a dedicated workspace.");
     Console.WriteLine("  --trusted-plugin-project PATH  Approve one fully reviewed .csproj for build.");
@@ -50,9 +51,10 @@ if (!forceStdio && (hasFlag || (!Console.IsInputRedirected && args.Length == 0))
     return McpClientInstaller.RunInteractiveWizard(args, profile);
 }
 
+SafeSessionTarget? safeTarget;
 McpSafetyPolicy safety;
 McpToolProfile toolProfile;
-try { toolProfile = McpContext.ParseProfile(args); safety = McpSafetyPolicy.FromArguments(args, safe: safeMode); }
+try { safeTarget = SafeSessionTarget.Parse(args, safeMode); toolProfile = McpContext.ParseProfile(args); safety = McpSafetyPolicy.FromArguments(args, safe: safeMode); }
 catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
 {
     Console.Error.WriteLine($"Invalid MCP safety configuration: {ex.Message}");
@@ -65,7 +67,7 @@ Console.OutputEncoding = utf8NoBom;
 
 if (safeMode)
 {
-    using var safeAdapter = ComEtabsAdapter.CreateSafe();
+    using var safeAdapter = ComEtabsAdapter.CreateSafe(safeTarget);
     if (!noAutoAttach) safeAdapter.AttachToRunning(out _);
     var safeServer = new SafeMcpStdioServer(new SafeToolHandlers(safeAdapter, autoAttach: !noAutoAttach), safety, toolProfile);
     await safeServer.RunAsync(Console.In, Console.Out);
