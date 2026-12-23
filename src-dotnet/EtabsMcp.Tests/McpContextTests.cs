@@ -71,6 +71,15 @@ public sealed class McpContextTests(ITestOutputHelper output)
         Assert.Contains("profile=results", init.GetProperty("instructions").GetString());
         var list = Call("resources/list", new { }).GetProperty("result").GetProperty("resources");
         Assert.Equal(3, list.GetArrayLength());
+        if(!safe)
+        {
+            var workflow=Call("resources/read",new {uri="optistruct://etabs/workflow"}).GetProperty("result").GetProperty("contents")[0].GetProperty("text").GetString();
+            Assert.Contains("Modeling preflight",workflow);
+            Assert.Contains("dry-run",workflow);
+            Assert.Contains("read back",workflow);
+            Assert.Contains("NOT_CHECKED",workflow);
+            Assert.Contains("no solve or unlock without authorization",workflow);
+        }
         foreach (var item in list.EnumerateArray())
         {
             var uri = item.GetProperty("uri").GetString();
