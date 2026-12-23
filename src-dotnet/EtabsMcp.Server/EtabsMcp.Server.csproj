@@ -3,12 +3,13 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>etabs-mcp</AssemblyName>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>3.0.0</Version>
+    <Version>3.0.1</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Tomlyn" Version="2.11.6" />
     <ProjectReference Include="..\OptiStruct.Core\OptiStruct.Core.csproj" />
   </ItemGroup>
 </Project>

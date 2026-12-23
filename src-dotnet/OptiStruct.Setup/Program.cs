@@ -1,10 +1,9 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using EtabsMcp.Server;
-const string title = "OptiStruct ETABS & SAFE MCP Setup v3.0.0";
+const string title = "OptiStruct ETABS & SAFE MCP Setup v3.0.1";
 var profiles = new[] { McpInstallerProfile.Etabs, McpInstallerProfile.Safe };
-var clients = McpClientInstaller.GetDefaultTargets();
-var clientIds = clients.Select(c => c.Id).ToArray();
+string[] clientIds = ["claude", "claudecode", "codex", "gemini", "antigravity", "cursor"];
 var appIds = new[]{"etabs","safe"};
 void Help()
 {
@@ -13,6 +12,7 @@ void Help()
     Console.WriteLine("  --install --apps etabs,safe --clients claude,codex");
     Console.WriteLine("  --uninstall --apps safe --clients codex       (registration only; leaves runtime in place)");
     Console.WriteLine("  --install --apps etabs,safe --clients all      (explicitly select every client)");
+    Console.WriteLine("  --verify-isolated-install                      (install/uninstall self-test in a new temp folder; never your profile)");
     Console.WriteLine("  --verify-payloads                              (read-only checksum check)");
     Console.WriteLine("Clients: " + string.Join(", ",clientIds));
 }
@@ -46,10 +46,60 @@ Dictionary<string,byte[]> ReadPayloads()
     }
     return result;
 }
+void VerifyIsolatedInstall()
+{
+    var payloads = ReadPayloads();
+    var root = Directory.CreateTempSubdirectory("OptiStruct-Setup-Diagnostic-");
+    string path = Path.GetFullPath(root.FullName);
+    string expectedParent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+    var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    if (!string.Equals(Path.GetDirectoryName(path), expectedParent, comparison) ||
+        (root.Attributes & FileAttributes.ReparsePoint) != 0)
+        throw new IOException("Unexpected diagnostic folder; refusing any test writes.");
+
+    try
+    {
+        // No environment or real user profile paths are read for fixture targets.
+        var targets = McpClientInstaller.GetDefaultTargets(Path.Combine(path, "home"), Path.Combine(path, "roaming"));
+        var destinations = profiles.ToDictionary(p => p.ServerKey,
+            p => Path.Combine(path, "runtimes", p.ExecutableBaseName + ".exe"));
+        foreach (var profile in profiles)
+        {
+            var result = UnifiedInstaller.Apply(profile, targets, destinations[profile.ServerKey], payloads[profile.ServerKey]);
+            if (!result.Success) throw new IOException(string.Join(Environment.NewLine, result.Messages));
+            if (!File.ReadAllBytes(destinations[profile.ServerKey]).AsSpan().SequenceEqual(payloads[profile.ServerKey]) ||
+                targets.Any(t => !McpClientInstaller.IsConfigured(t, profile.ServerKey)))
+                throw new IOException("Self-test did not verify installed binary and registrations: " + profile.ServerKey);
+            Console.WriteLine($"Verified {profile.ProductDisplayName} payload and {targets.Count} isolated registrations.");
+        }
+
+        foreach (var profile in profiles.Reverse())
+        {
+            var result = UnifiedInstaller.Apply(profile, targets, destinations[profile.ServerKey], null);
+            if (!result.Success || targets.Any(t => McpClientInstaller.IsConfigured(t, profile.ServerKey)) ||
+                !File.Exists(destinations[profile.ServerKey]))
+                throw new IOException("Self-test did not verify scoped uninstall: " + profile.ServerKey);
+            if (profile.ServerKey == McpInstallerProfile.Safe.ServerKey &&
+                targets.Any(t => !McpClientInstaller.IsConfigured(t, McpInstallerProfile.Etabs.ServerKey)))
+                throw new IOException("SAFE uninstall changed ETABS fixture registration.");
+            Console.WriteLine($"Verified {profile.ProductDisplayName} scoped registration uninstall.");
+        }
+    }
+    finally
+    {
+        root.Refresh();
+        if (root.Exists && (root.Attributes & FileAttributes.ReparsePoint) == 0)
+            root.Delete(recursive: true);
+    }
+    Console.WriteLine("Isolated diagnostic passed; real client settings were not read or changed.");
+}
+
 try
 {
     if(args.SequenceEqual(new[]{"--help"})||args.SequenceEqual(new[]{"-h"})){Help();return 0;}
     if(args.SequenceEqual(new[]{"--verify-payloads"})){ReadPayloads();return 0;}
+    if(args.SequenceEqual(new[]{"--verify-isolated-install"})){VerifyIsolatedInstall();return 0;}
+    var clients = McpClientInstaller.GetDefaultTargets();
     string mode;string[] apps,selected;
     if(args.Length==0)
     {

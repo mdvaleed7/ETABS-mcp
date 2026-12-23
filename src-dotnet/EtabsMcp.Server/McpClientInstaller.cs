@@ -1,7 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
+using Tomlyn;
+using Tomlyn.Model;
+using Tomlyn.Serialization;
 
 namespace EtabsMcp.Server;
 
@@ -75,11 +77,18 @@ public static class McpClientInstaller
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (string.IsNullOrWhiteSpace(appData)) appData = Path.Combine(home, "AppData", "Roaming");
 
-        return GetDefaultTargets(home, appData);
+        return GetDefaultTargets(home, appData, Environment.GetEnvironmentVariable("CODEX_HOME"));
     }
 
-    public static IReadOnlyList<McpClientTarget> GetDefaultTargets(string home, string appData)
+    public static IReadOnlyList<McpClientTarget> GetDefaultTargets(string home, string appData, string? codexHome = null)
     {
+        string codexFolder = Path.Combine(home, ".codex");
+        if (!string.IsNullOrWhiteSpace(codexHome))
+        {
+            if (!Path.IsPathFullyQualified(codexHome))
+                throw new InvalidOperationException("CODEX_HOME must be an absolute directory path; no configuration changed.");
+            codexFolder = Path.GetFullPath(codexHome);
+        }
         string antigravityConfig = Path.Combine(home, ".gemini", "config", "mcp_config.json");
 
 
@@ -87,7 +96,7 @@ public static class McpClientInstaller
         {
             new McpClientTarget("claude",      "Claude Desktop",     Path.Combine(appData, "Claude", "claude_desktop_config.json"), McpConfigFormat.JsonMcpServers),
             new McpClientTarget("claudecode",  "Claude Code CLI",    Path.Combine(home, ".claude.json"),                            McpConfigFormat.JsonMcpServers),
-            new McpClientTarget("codex",       "OpenAI Codex CLI",   Path.Combine(home, ".codex", "config.toml"),                   McpConfigFormat.CodexToml),
+            new McpClientTarget("codex",       "OpenAI Codex CLI",   Path.Combine(codexFolder, "config.toml"),                   McpConfigFormat.CodexToml),
             new McpClientTarget("gemini",      "Gemini CLI",         Path.Combine(home, ".gemini", "settings.json"),                McpConfigFormat.JsonMcpServers),
             new McpClientTarget("antigravity", "Google Antigravity", antigravityConfig, McpConfigFormat.JsonMcpServers),
             new McpClientTarget("cursor",      "Cursor IDE",         Path.Combine(home, ".cursor", "mcp.json"),                     McpConfigFormat.JsonMcpServers),
@@ -208,12 +217,25 @@ public static class McpClientInstaller
             root["mcpServers"] = servers;
         }
 
-        servers[serverKey] = new JsonObject
+        JsonObject entry;
+        if (servers.TryGetPropertyValue(serverKey, out var current))
         {
-            ["command"] = executablePath,
-            ["args"] = new JsonArray()
-        };
+            entry = current as JsonObject ?? throw new InvalidOperationException($"Existing server '{serverKey}' is not an object.");
+            if (entry.ContainsKey("url") || entry.ContainsKey("httpUrl") || entry.ContainsKey("serverUrl") ||
+                (entry.TryGetPropertyValue("type", out var transport) &&
+                 (transport is not JsonValue value || !value.TryGetValue<string>(out var method) || method != "stdio")))
+                throw new InvalidOperationException($"Existing server '{serverKey}' is not a local stdio registration; refusing to overwrite it.");
+            if (entry.ContainsKey("args") && entry["args"] is not JsonArray)
+                throw new InvalidOperationException($"Existing server '{serverKey}' arguments are not an array.");
+        }
+        else
+        {
+            entry = new JsonObject { ["args"] = new JsonArray() };
+            servers[serverKey] = entry;
+        }
 
+        // Upgrade the executable only: preserve arguments, environment and policy options.
+        entry["command"] = executablePath;
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + Environment.NewLine;
     }
 
@@ -237,26 +259,60 @@ public static class McpClientInstaller
         return existingJson;
     }
 
-    public static string UpsertCodexTomlServer(string existingToml, string serverKey, string executablePath)
-    {
-        string tomlPath = executablePath.Replace("\\", "\\\\");
-        string sectionBlock =
-            $"[mcp_servers.{serverKey}]\n" +
-            $"command = \"{tomlPath}\"\n" +
-            $"args = []\n";
+    public static string UpsertCodexTomlServer(string existingToml, string serverKey, string executablePath) =>
+        UpdateCodexToml(existingToml, serverKey, executablePath);
 
-        string cleaned = RemoveCodexTomlServer(existingToml, serverKey).TrimEnd();
-        if (string.IsNullOrEmpty(cleaned))
-            return sectionBlock;
-        return cleaned + "\n\n" + sectionBlock;
-    }
+    public static string RemoveCodexTomlServer(string existingToml, string serverKey) =>
+        UpdateCodexToml(existingToml, serverKey, null);
 
-    public static string RemoveCodexTomlServer(string existingToml, string serverKey)
+    private static string UpdateCodexToml(string existingToml, string serverKey, string? executablePath)
     {
-        if (string.IsNullOrWhiteSpace(existingToml)) return "";
-        string section = Regex.Escape(serverKey);
-        string pattern = $@"(?m)^[ \t]*\[mcp_servers\.(?:{section}|""{section}""|'{section}')(?:\.[^\]\r\n]+)?[ \t]*\][ \t]*(?:#[^\r\n]*)?(?:\r?\n|$)(?:(?!^[ \t]*\[)[\s\S])*";
-        return Regex.Replace(existingToml, pattern, "");
+        var options = new TomlSerializerOptions { MetadataStore = new TomlMetadataStore() };
+        // Parse and validate before changing a file. Real TOML permits quoted/dotted
+        // keys, inline tables, nested env, comments and multiline string literals.
+        var root = TomlSerializer.Deserialize<TomlTable>(existingToml, options)
+            ?? throw new InvalidOperationException("Existing Codex config is not a TOML table.");
+        TomlTable servers;
+        if (root.TryGetValue("mcp_servers", out var existing))
+            servers = existing as TomlTable ?? throw new InvalidOperationException("Existing Codex mcp_servers is not a table.");
+        else
+        {
+            if (executablePath is null) return existingToml;
+            servers = new TomlTable();
+            root["mcp_servers"] = servers;
+        }
+
+        if (executablePath is null)
+        {
+            if (!servers.Remove(serverKey)) return existingToml;
+        }
+        else
+        {
+            TomlTable entry;
+            if (servers.TryGetValue(serverKey, out var prior))
+            {
+                entry = prior as TomlTable ?? throw new InvalidOperationException($"Existing Codex server '{serverKey}' is not a table.");
+                if (entry.ContainsKey("url") ||
+                    (entry.TryGetValue("type", out var transport) && !Equals(transport, "stdio")))
+                    throw new InvalidOperationException($"Existing Codex server '{serverKey}' is not local stdio; refusing to overwrite it.");
+                if (entry.TryGetValue("args", out var args) && args is not TomlArray)
+                    throw new InvalidOperationException($"Existing Codex server '{serverKey}' arguments are not an array.");
+            }
+            else
+            {
+                entry = new TomlTable { ["args"] = new TomlArray() };
+                servers[serverKey] = entry;
+            }
+            entry["command"] = executablePath;
+        }
+
+        string updated = TomlSerializer.Serialize(root, options);
+        // A formatting/trivia round trip must not alter any value or produce
+        // malformed TOML. The unadorned serialization compares semantic models.
+        var verified = TomlSerializer.Deserialize<TomlTable>(updated);
+        if (verified is null || !string.Equals(TomlSerializer.Serialize(root), TomlSerializer.Serialize(verified), StringComparison.Ordinal))
+            throw new InvalidOperationException("Codex config failed the round-trip safety check; no configuration changed.");
+        return updated;
     }
 
     public static bool IsConfigured(McpClientTarget target, string serverKey = ServerKey)
@@ -266,7 +322,11 @@ public static class McpClientInstaller
         {
             string text = File.ReadAllText(target.ConfigPath, Encoding.UTF8);
             if (target.Format == McpConfigFormat.CodexToml)
-                return Regex.IsMatch(text, $@"(?m)^\[mcp_servers\.{Regex.Escape(serverKey)}\]");
+            {
+                var toml = TomlSerializer.Deserialize<TomlTable>(text);
+                return toml is not null && toml.TryGetValue("mcp_servers", out var group) &&
+                       group is TomlTable servers && servers.ContainsKey(serverKey);
+            }
             var node = JsonNode.Parse(text, documentOptions: new JsonDocumentOptions
             {
                 CommentHandling = JsonCommentHandling.Skip,

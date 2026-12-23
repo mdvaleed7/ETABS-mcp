@@ -12,13 +12,13 @@ for prefix,count in (("etabs",77),("safe",61)):
  assert r.returncode==0 and not r.stderr.strip(),r.stderr
  replies=[json.loads(l) for l in r.stdout.splitlines()]
  by={x.get("id"):x for x in replies}
- assert by[1]["result"]["serverInfo"]["version"]=="3.0.0"
+ assert by[1]["result"]["serverInfo"]["version"]=="3.0.1"
  tools=by[2]["result"]["tools"];assert len(tools)==count==len({x["name"] for x in tools})
  assert by[None]["error"]["code"]==-32700
  assert json.loads(by[3]["result"]["content"][0]["text"])["data"]["connected"] is False
  assert by[4].get("error") or by[4]["result"].get("isError") or '"status":"error"' in by[4]["result"]["content"][0]["text"].replace(" ",""),by[4]
  assert "result" in by[5]
- print(f"PASS {exe.name} {count} unique tools, v3.0.0, parse error recovery, disconnected status, rejected delete, ping, exit 0, SHA {digest(exe)}")
+ print(f"PASS {exe.name} {count} unique tools, v3.0.1, parse error recovery, disconnected status, rejected delete, ping, exit 0, SHA {digest(exe)}")
 setup=folder/"setup"/"OptiStruct-MCP-Setup.exe"
 for args,stdin,expect in [(["--verify-payloads"],"",0),([],"\n",0),([],"install\netabs\n\n",0),([],"install\netabs\ncodex\nno\n",0),(["--install","--apps","etabs","--clients","bogus"],"",1),(["--install","--apps","etabs,etabs","--clients","codex"],"",1)]:
  r=subprocess.run([str(setup),*args],input=stdin,text=True,capture_output=True,timeout=45)
