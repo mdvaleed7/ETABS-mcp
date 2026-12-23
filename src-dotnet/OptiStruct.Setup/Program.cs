@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using EtabsMcp.Server;
-const string title = "OptiStruct ETABS & SAFE MCP Setup v3.0.1";
+const string title = "OptiStruct ETABS & SAFE MCP Setup v3.0.2";
 var profiles = new[] { McpInstallerProfile.Etabs, McpInstallerProfile.Safe };
 string[] clientIds = ["claude", "claudecode", "codex", "gemini", "antigravity", "cursor"];
 var appIds = new[]{"etabs","safe"};
@@ -12,7 +12,7 @@ void Help()
     Console.WriteLine("  --install --apps etabs,safe --clients claude,codex");
     Console.WriteLine("  --uninstall --apps safe --clients codex       (registration only; leaves runtime in place)");
     Console.WriteLine("  --install --apps etabs,safe --clients all      (explicitly select every client)");
-    Console.WriteLine("  --verify-isolated-install                      (install/uninstall self-test in a new temp folder; never your profile)");
+    Console.WriteLine("  --verify-isolated-install                      (install/upgrade/uninstall in a new temp folder; never your profile)");
     Console.WriteLine("  --verify-payloads                              (read-only checksum check)");
     Console.WriteLine("Clients: " + string.Join(", ",clientIds));
 }
@@ -73,6 +73,20 @@ void VerifyIsolatedInstall()
             Console.WriteLine($"Verified {profile.ProductDisplayName} payload and {targets.Count} isolated registrations.");
         }
 
+        UpgradeFixture.Seed(targets);
+        var upgraded=new Dictionary<string,string>(StringComparer.Ordinal);
+        var removed=new HashSet<string>(StringComparer.Ordinal);
+        UpgradeFixture.Verify(targets,upgraded,removed);
+        foreach(var profile in profiles)
+        {
+            // Exercise the same real installer transaction against pre-existing customized entries.
+            var result=UnifiedInstaller.Apply(profile,targets,destinations[profile.ServerKey],payloads[profile.ServerKey]);
+            if(!result.Success||!File.ReadAllBytes(destinations[profile.ServerKey]).AsSpan().SequenceEqual(payloads[profile.ServerKey]))
+                throw new IOException("Fixture upgrade did not preserve exact runtime: "+profile.ServerKey);
+            upgraded.Add(profile.ServerKey,destinations[profile.ServerKey]);
+            UpgradeFixture.Verify(targets,upgraded,removed);
+            Console.WriteLine($"Verified {profile.ProductDisplayName} upgrade retains custom args/profile, env, timeout, trust/policy and unrelated entries in {targets.Count} isolated registrations.");
+        }
         foreach (var profile in profiles.Reverse())
         {
             var result = UnifiedInstaller.Apply(profile, targets, destinations[profile.ServerKey], null);
@@ -82,7 +96,9 @@ void VerifyIsolatedInstall()
             if (profile.ServerKey == McpInstallerProfile.Safe.ServerKey &&
                 targets.Any(t => !McpClientInstaller.IsConfigured(t, McpInstallerProfile.Etabs.ServerKey)))
                 throw new IOException("SAFE uninstall changed ETABS fixture registration.");
-            Console.WriteLine($"Verified {profile.ProductDisplayName} scoped registration uninstall.");
+            removed.Add(profile.ServerKey);
+            UpgradeFixture.Verify(targets,upgraded,removed);
+            Console.WriteLine($"Verified {profile.ProductDisplayName} scoped registration uninstall, preserving other fixture entries.");
         }
     }
     finally

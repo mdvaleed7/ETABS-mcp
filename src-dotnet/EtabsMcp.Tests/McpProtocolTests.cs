@@ -41,7 +41,7 @@ public sealed class McpProtocolTests
             replies.Take(8).Select(reply => reply.GetProperty("error").GetProperty("code").GetInt32()).ToArray());
         Assert.Equal("after-errors", replies[8].GetProperty("id").GetString());
         Assert.True(replies[8].TryGetProperty("result", out _));
-        Assert.Equal("3.0.1", replies[9].GetProperty("result").GetProperty("serverInfo").GetProperty("version").GetString());
+        Assert.Equal("3.0.2", replies[9].GetProperty("result").GetProperty("serverInfo").GetProperty("version").GetString());
         Assert.Equal(safe ? 61 : 77, replies[10].GetProperty("result").GetProperty("tools").GetArrayLength());
     }
 }

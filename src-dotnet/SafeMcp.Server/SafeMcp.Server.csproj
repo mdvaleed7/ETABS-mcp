@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>safe-mcp</AssemblyName>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>3.0.1</Version>
+    <Version>3.0.2</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
