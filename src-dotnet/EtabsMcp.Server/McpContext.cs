@@ -42,7 +42,7 @@ public static class McpContext
         "etabs_get_base_reactions", "etabs_get_modal_results", "etabs_get_story_drifts",
         "etabs_get_story_forces", "etabs_check_is1893_drift", "etabs_get_design_results_summary",
         "etabs_get_available_tables", "etabs_get_table_data", "etabs_inspect_table_schema",
-        "safe_connect", "safe_get_status", "safe_get_analysis_status", "safe_check_slab_deflection",
+        "safe_connect", "safe_get_status", "safe_get_model_context", "safe_get_analysis_status", "safe_check_slab_deflection",
         "safe_get_area_forces", "safe_check_pile_reactions", "safe_get_base_reactions",
         "safe_check_soil_bearing", "safe_check_punching_shear", "safe_get_slab_design_results",
         "safe_get_design_strips", "safe_get_available_tables", "safe_get_table_data", "safe_inspect_table_schema"
@@ -68,7 +68,7 @@ public static class McpContext
     internal static bool ProfileAllows(string name, McpToolProfile profile) => Allowed(name, profile);
 
     internal static string Instructions(string product, McpToolProfile profile) =>
-        $"OptiStruct {product} profile={profile.ToString().ToLowerInvariant()}. Verify status/model/units first. {(product == "etabs" ? "Explicitly connect, then call etabs_get_model_context once; use exact frame_ids only when needed. " : "")}Read optistruct://{product}/workflow for task steps and optistruct://{product}/tables for compact table usage. Model mutation requires startup policy; engineering checks require verified inputs and independent review.";
+        $"OptiStruct {product} profile={profile.ToString().ToLowerInvariant()}. Verify status/model/units first. {(product == "etabs" ? "Explicitly connect, then call etabs_get_model_context once; use exact frame_ids only when needed. " : "Explicitly connect to SAFE22, then call safe_get_model_context once; use exact area_ids only for targeted geometry. ")}Read optistruct://{product}/workflow for task steps and optistruct://{product}/tables for compact table usage. Model mutation requires startup policy; engineering checks require verified inputs and independent review.";
 
     private sealed record ContextResource(string Uri, string Name, string Description, string Text);
 
@@ -81,7 +81,7 @@ public static class McpContext
               Context-first: explicitly connect without launch; call etabs_get_model_context once. Confirm model identity, current units, story/section/load/case roster, lock and solver evidence. Use exact frame_ids only for targeted I/J evidence; do not guess object names or infer release eligibility. Modeling preflight: establish intended geometry/supports/materials/code edition/load basis and target IDs; list exact proposed changes and independent checks, preview or dry-run where supported. Only a separately authorized disposable-copy write startup and explicit reviewed scope permits apply; read back names, geometry, assignments and non-target parity after each step. Analysis QA: confirm intended cases, combinations and solver settings; no solve or unlock without authorization; check Finished state and signed force/moment equilibrium. Design QA: use exact named case/step, units, governing combinations, independent calculations and result provenance. Report OBSERVED / NOT_CHECKED for missing scope and PASS only for the specific independently qualified criterion; a vendor result is not whole-building compliance. Never infer missing results are zero. Re-read context after edits; a scope hash cannot prove unchanged unobserved inputs.
               """
             : """
-              Foundation: connect without launch; get_status; get_analysis_status; confirm intended SLS/ULS cases and present units. Read actual soil pressures, slab/strip forces and punching results. Keep bearing pressure, uplift, deformation, flexure, one-way shear, punching and crack width distinct. A loaded X/Y footprint for punching is not support stiffness; wall/offset/drop effects require independently verified modeling. A local benchmark is not whole-raft certification.
+              Foundation: connect without launch; use safe_get_model_context for SAFE22 identity, soil/area/strip inventories and exact requested area evidence; confirm intended SLS/ULS cases and present units. Read actual soil pressures, slab/strip forces and punching results. Keep bearing pressure, uplift, deformation, flexure, one-way shear, punching and crack width distinct. A loaded X/Y footprint for punching is not support stiffness; wall/offset/drop effects require independently verified modeling. A local benchmark is not whole-raft certification.
               """;
         return new[]
         {

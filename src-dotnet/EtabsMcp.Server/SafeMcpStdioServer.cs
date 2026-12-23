@@ -103,6 +103,7 @@ public sealed class SafeMcpStdioServer
             // Session & Model Control (7)
             "safe_connect" => _h.Connect(Bool(a, "attach_to_existing", true), Bool(a, "launch_if_needed", false), OptStr(a, "version"), OptStr(a, "program_path")),
             "safe_get_status" => _h.GetStatus(),
+            "safe_get_model_context" => a.Any(k=>k.Key is not ("sample_limit" or "area_ids" or "expected_snapshot")) ? McpSafetyPolicy.ErrorPayload("Unknown SAFE context argument.") : _h.GetModelContext(Int(a,"sample_limit",12),StrList(a,"area_ids"),OptStr(a,"expected_snapshot")),
             "safe_new_model" => _h.NewModel(Str(a, "units", "kN_m_C"), Str(a, "template", "blank"), Int(a, "num_bays_x", 3), Int(a, "num_bays_y", 3), Dbl(a, "bay_width_x", 6.0), Dbl(a, "bay_width_y", 6.0), Dbl(a, "story_height", 3.5), OptStr(a, "version")),
             "safe_open_model" => _h.OpenModel(Str(a, "file_path"), OptStr(a, "version")),
             "safe_save_model" => _h.SaveModel(Str(a, "file_path")),
@@ -204,6 +205,7 @@ public sealed class SafeMcpStdioServer
             // Session & Model Control (7)
             T("safe_connect", "Safely attach to a running CSI SAFE v20–v24 instance (CSI.SAFE.API.ETABSObject) or optionally launch an installed SAFE version. Never closes SAFE on shutdown.", new { attach_to_existing = B, launch_if_needed = B, version = S, program_path = S }),
             T("safe_get_status", "Get CSI SAFE connection status, detected version, installed SAFE versions, active .FDB file, lock state, and units."),
+            T("safe_get_model_context", "Compact observed SAFE22 model, inventories, case status, soil definitions and optional exact area corners/slab/spring evidence. Explicit connect first; no writes or design approval.", new { sample_limit=I, area_ids=AS, expected_snapshot=S }),
             T("safe_new_model", "Create a new blank or grid-only CSI SAFE model in the requested units.", new { units = S, template = S, num_bays_x = I, num_bays_y = I, bay_width_x = N, bay_width_y = N, story_height = N, version = S }),
             T("safe_open_model", "Open an existing CSI SAFE (.FDB) slab or foundation model.", new { file_path = S, version = S }, new[] { "file_path" }),
             T("safe_save_model", "Save the current CSI SAFE (.FDB) model.", new { file_path = S }),

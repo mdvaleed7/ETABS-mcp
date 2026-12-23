@@ -7,7 +7,7 @@ namespace EtabsMcp.Tests;
 public class SafeMcpTests
 {
     [Fact]
-    public void All_61_Safe_Tools_Are_Registered_With_Zero_Duplicates_And_Valid_Initialize()
+    public void All_62_Safe_Tools_Are_Registered_With_Zero_Duplicates_And_Valid_Initialize()
     {
         var server = new SafeMcpStdioServer(new SafeToolHandlers(new FakeEtabsAdapter()));
         string? initResp = server.HandleMessage("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""");
@@ -20,7 +20,7 @@ public class SafeMcpTests
         var names = doc.RootElement.GetProperty("result").GetProperty("tools")
             .EnumerateArray().Select(t => t.GetProperty("name").GetString()!).ToList();
 
-        Assert.Equal(61, names.Count);
+        Assert.Equal(62, names.Count);
         Assert.Equal(names.Count, names.Distinct().Count());
         Assert.Contains("safe_define_soil_subgrade", names);
         Assert.Contains("safe_define_slab_property", names);

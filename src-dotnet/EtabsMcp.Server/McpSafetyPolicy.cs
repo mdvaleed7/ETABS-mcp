@@ -50,6 +50,7 @@ public sealed class McpSafetyPolicy
         "etabs_wpfui_list_controls",
         "etabs_wpfui_get_snippet",
         "safe_get_status",
+        "safe_get_model_context",
         "safe_get_materials",
         "safe_get_slab_properties",
         "safe_get_soil_subgrades",
