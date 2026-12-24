@@ -9,7 +9,7 @@ Native **C#** platform combining out-of-process **.NET 10** MCP executables and 
 
 See [AUDIT_REPORT.md](docs/engineering/AUDIT_REPORT.md) and [INSTALL_AND_DEV_GUIDE.md](docs/engineering/INSTALL_AND_DEV_GUIDE.md) for the complete Stage 1 defect audit, verified `ETABSv1.dll` signatures, ETABS 22.7/24 installation steps, and Codex MCP configuration.
 
-See [MASTER_PLATFORM_AUDIT.md](docs/engineering/MASTER_PLATFORM_AUDIT.md) for the current Phase 0 inventory, evidence and prioritized findings.
+See [MASTER_PLATFORM_AUDIT.md](docs/engineering/MASTER_PLATFORM_AUDIT.md) for the Phase 0 inventory, evidence and prioritized findings. The verified Skills catalog is in [`.agents/skills/README.md`](.agents/skills/README.md).
 
 For native ETABS and SAFE plugin development, API discovery, controlled host validation, and packaging, see [PLUGIN_SDK.md](docs/engineering/PLUGIN_SDK.md). Reusable Codex guidance is in `.agents/skills/`.
 
