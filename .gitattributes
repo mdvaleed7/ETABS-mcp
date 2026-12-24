@@ -3,3 +3,5 @@
 *.csproj linguist-vendored=false
 *.sln linguist-vendored=false
 docs/** linguist-documentation
+# Preserve official vendor notice bytes exactly (including original CRLF/EOF).
+docs/third-party/Microsoft.NETCore.App.Runtime.win-x64-10.0.16-*.TXT -text -diff

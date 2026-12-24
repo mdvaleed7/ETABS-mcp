@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><AssemblyName>OptiStruct-MCP-Setup</AssemblyName><Version>3.0.2</Version><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><AssemblyName>OptiStruct-MCP-Setup</AssemblyName><Version>3.0.3</Version><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><TreatWarningsAsErrors>true</TreatWarningsAsErrors></PropertyGroup>
   <ItemGroup><ProjectReference Include="../EtabsMcp.Server/EtabsMcp.Server.csproj"/></ItemGroup>
   <ItemGroup Condition="'$(PayloadDirectory)' != ''">
     <EmbeddedResource Include="$(PayloadDirectory)/etabs-mcp.exe" LogicalName="OptiStruct.Payload.etabs-mcp.exe"/>
