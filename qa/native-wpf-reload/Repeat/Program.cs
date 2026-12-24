@@ -39,6 +39,47 @@ static class Program
         if(!t.IsCompleted) Dispatcher.PushFrame(frame);
         t.GetAwaiter().GetResult();
     }
+    // Uses a real generated WPF assembly with fake rows. This cannot establish native CSI acceptance.
+    static void CheckReview(Assembly a, string name)
+    {
+        var row=a.GetType(name+".Row",true)!;
+        var snapshot=a.GetType(name+".Snapshot",true)!;
+        var rows=Array.CreateInstance(row,3);
+        rows.SetValue(Activator.CreateInstance(row,"Model","File","<unsafe & name>","Observed"),0);
+        rows.SetValue(Activator.CreateInstance(row,"QA","QA_UNIT","10 kN","Review"),1);
+        rows.SetValue(Activator.CreateInstance(row,"QA","Other","none","Missing"),2);
+        fake=Activator.CreateInstance(snapshot,"QA","synthetic.mcp-copy","kN_m_C",DateTimeOffset.UtcNow,rows);
+        var ftype=typeof(Func<>).MakeGenericType(snapshot);
+        var getter=Expression.Lambda(ftype,Expression.Convert(Expression.Call(typeof(Program).GetMethod("ReadFake",BindingFlags.Static|BindingFlags.NonPublic)!),snapshot)).Compile();
+        var windowType=a.GetType(name+".MainWindow",true)!;
+        int calls=0, last=-1;
+        Action<int> done=code=>{calls++;last=code;};
+        var ctor=windowType.GetConstructor(BindingFlags.Instance|BindingFlags.NonPublic,null,new[]{ftype, typeof(Action<int>)},null)!;
+        var w=(Window)ctor.Invoke(new object[]{getter,done});
+        w.WindowStartupLocation=WindowStartupLocation.Manual;
+        w.Left=SystemParameters.VirtualScreenLeft-1700; w.Top=0; w.Width=860; w.Height=580;
+        w.ShowInTaskbar=false; w.ShowActivated=false;
+        var vm=w.DataContext; var type=vm.GetType();
+        object? Read(string key)=>type.GetProperty(key)!.GetValue(vm);
+        void Set(string key,object value)=>type.GetProperty(key)!.SetValue(vm,value);
+        bool Exportable()=>((System.Windows.Input.ICommand)Read("Export")!).CanExecute(null);
+        void Load()=>Finish((Task)type.GetMethod("Load",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(vm,null)!);
+        // Load before Show to make the ContentRendered handler deterministic in the fake host.
+        Load(); w.Show(); w.UpdateLayout();
+        Assert(Exportable() && (string)Read("Count")! == "3 of 3 rows","Cannot export complete snapshot.");
+        Set("Group","QA"); Set("Search","qa_unit");
+        Load();
+        Assert((string)Read("Count")! == "1 of 3 rows" && (string)Read("Group")! == "QA","Refresh lost selected view or search.");
+        ((System.Windows.Input.ICommand)Read("Theme")!).Execute(null);
+        var html=(string)a.GetType(name+".Report",true)!.GetMethod("Render",BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic)!.Invoke(null,new[]{fake})!;
+        Assert(!html.Contains("<unsafe") && html.Contains("&lt;unsafe") && html.Contains("QA_UNIT"),"Unsafe or incomplete HTML.");
+        fail=true; Load();
+        Assert(!Exportable() && (string)Read("Count")! == "0 of 0 rows","Stale export on read failure.");
+        fail=false; Load(); Assert(Exportable(),"No recovery after disconnect.");
+        w.Close(); Assert(calls==1 && last==0 && w.DataContext is null,"Incorrect close lifecycle.");
+        fake=null;
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -53,6 +94,13 @@ static class Program
                     var ctx=new PluginContext(api);
                     var a=ctx.LoadFromAssemblyPath(path);
                     Assert(!Array.Exists(a.GetReferencedAssemblies(),n=>n.Name!.StartsWith("Wpf.Ui")),"Native plugin references unsafe package");
+                    if (a.GetType(name+".Snapshot") is not null)
+                    {
+                        CheckReview(a,name);
+                        ctx.Unload();
+                        Console.WriteLine($"{name} cycle {cycle} PASS mock review, filter, refresh, theme, encoded HTML, disconnect, recover, close");
+                        continue;
+                    }
                     var modelType=a.GetType(name+".ModelSummary",true)!;
                     fake=Activator.CreateInstance(modelType, "QA 24/22", @"C:\TEST\synthetic.mcp-copy", "kN_m_C", false,2,1,0,5);
                     var fType=typeof(Func<>).MakeGenericType(modelType);

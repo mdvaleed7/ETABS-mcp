@@ -55,6 +55,11 @@ internal static class McpRequest
         return MatchesSchema(call["arguments"] ?? new JsonObject(), schema);
     }
 
+    // The seven development tools accept only documented arguments. Preserve older modelling clients.
+    internal static bool IsPluginTool(string name) => name[(name.IndexOf('_') + 1)..] is
+        "inspect_oapi_dll" or "inspect_table_schema" or "scaffold_native_plugin" or "build_and_verify_plugin" or
+        "get_plugin_dev_guide" or "wpfui_list_controls" or "wpfui_get_snippet";
+
     private static bool MatchesSchema(JsonNode? node, JsonElement schema)
     {
         switch (schema.GetProperty("type").GetString())
@@ -66,8 +71,9 @@ internal static class McpRequest
                     return false;
                 if (schema.TryGetProperty("properties", out var properties))
                     foreach (var property in obj)
-                        if (properties.TryGetProperty(property.Key, out var expected) &&
-                            !MatchesSchema(property.Value, expected))
+                        if (properties.TryGetProperty(property.Key, out var expected)
+                            ? !MatchesSchema(property.Value, expected)
+                            : schema.TryGetProperty("additionalProperties", out var allowed) && allowed.ValueKind == JsonValueKind.False)
                             return false;
                 return true;
             case "array":
@@ -75,7 +81,8 @@ internal static class McpRequest
                     (!schema.TryGetProperty("items", out var items) ||
                         array.All(item => MatchesSchema(item, items)));
             case "string":
-                return IsString(node, out _);
+                return IsString(node, out var text) && (!schema.TryGetProperty("enum", out var options) ||
+                    options.EnumerateArray().Any(option => option.GetString() == text));
             case "integer":
                 return node is JsonValue integer && integer.TryGetValue<int>(out _);
             case "number":

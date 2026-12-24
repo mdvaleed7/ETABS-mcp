@@ -93,6 +93,7 @@ internal sealed class ReviewModel : ObservableObject
     }
     async Task Load()
     {
+        string restoreGroup=group;
         Started=true; Busy=true; Bind(null); Status="Reading a new snapshot from CSI…";
         try
         {
@@ -100,6 +101,7 @@ internal sealed class ReviewModel : ObservableObject
             if(read==null) return;
             var result=read();
             if(read==null) return;
+            group=restoreGroup;
             Bind(result);
             int flags=result.Rows.Count(r=>r.State is "Review" or "Unavailable" or "Missing" or "Stale risk");
             Status = flags>0 ? $"{flags:N0} item(s) need attention. Review missing values and assumptions." : "Snapshot captured. No design approval is implied.";

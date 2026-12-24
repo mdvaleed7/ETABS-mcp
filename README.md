@@ -9,6 +9,8 @@ Native **C#** platform combining out-of-process **.NET 10** MCP executables and 
 
 See [AUDIT_REPORT.md](docs/engineering/AUDIT_REPORT.md) and [INSTALL_AND_DEV_GUIDE.md](docs/engineering/INSTALL_AND_DEV_GUIDE.md) for the complete Stage 1 defect audit, verified `ETABSv1.dll` signatures, ETABS 22.7/24 installation steps, and Codex MCP configuration.
 
+For native ETABS and SAFE plugin development, API discovery, controlled host validation, and packaging, see [PLUGIN_SDK.md](docs/engineering/PLUGIN_SDK.md). Reusable Codex guidance is in `.agents/skills/`.
+
 ## Master Solution (`OptiStruct.ETABS.sln` — 12 Projects)
 
 ```powershell

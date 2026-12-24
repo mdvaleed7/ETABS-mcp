@@ -19,7 +19,7 @@ public sealed partial class SafeToolHandlers
     {
         _safe = safeAdapter;
         _autoAttach = autoAttach;
-        _pluginBuilder = new CsiPluginBuilderTools(safeAdapter, CsiProductSpec.Safe);
+        _pluginBuilder = new CsiPluginBuilderTools(safeAdapter, CsiProductSpec.Safe, autoAttach);
     }
 
     private void CheckRet(object? rawRet, string methodName)

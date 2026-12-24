@@ -38,7 +38,7 @@
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
         <Button Content="_Refresh" Command="{Binding Refresh}" AutomationProperties.AutomationId="Refresh"/>
         <Button Content="_Theme" Command="{Binding Theme}" AutomationProperties.AutomationId="Theme"/>
-        <Button Content="_Export…" Command="{Binding Export}" AutomationProperties.AutomationId="Export" ToolTip="Export this complete snapshot as a self-contained HTML review"/>
+        <Button ToolTip="Export all rows in the captured snapshot, including filtered rows" Content="_Export…" Command="{Binding Export}" AutomationProperties.AutomationId="Export"/>
       </StackPanel>
       <StackPanel>
         <TextBlock Text="OPTISTRUCT    /    READ-ONLY REVIEW" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource Accent}"/>

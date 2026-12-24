@@ -212,15 +212,16 @@ public sealed class ComEtabsAdapter : IEtabsAdapter
                     throw new InvalidOperationException("Exact SAFE22 PID or process-start identity mismatch.");
                 _safeTarget.VerifyFile();
             }
-            var (helperType,_) = ResolveHelperType();
-            if (helperType is null) throw new InvalidOperationException("SAFE Helper ProgID unavailable.");
+            // Use the installed assembly already selected by the verified process.
+            // Activating the COM ProgID from a framework-dependent .NET 10 app may fail to start its runtime.
+            var api=Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(witness.Exe)!,"SAFEv1.dll"));
+            var helperType=api.GetType("SAFEv1.Helper",throwOnError:true)!;
             var helper = Activator.CreateInstance(helperType) ?? throw new InvalidOperationException("SAFE Helper unavailable.");
             object? obj;
             try
             {
                 // Installed publisher SAFEv1.cHelper.GetObjectProcess(string,int), never GetObject/ROT fallback.
-                var contract=Assembly.LoadFrom(Path.Combine(Path.GetDirectoryName(witness.Exe)!,"SAFEv1.dll"))
-                    .GetType("SAFEv1.cHelper",throwOnError:true)!;
+                var contract=api.GetType("SAFEv1.cHelper",throwOnError:true)!;
                 var method=contract.GetMethod("GetObjectProcess",new[]{typeof(string),typeof(int)})
                     ?? throw new MissingMethodException("SAFEv1.cHelper","GetObjectProcess");
                 obj=method.Invoke(helper,new object[]{_product.ObjectProgId,pid});

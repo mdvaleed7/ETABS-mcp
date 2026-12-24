@@ -25,10 +25,13 @@ public sealed partial class CsiPluginBuilderTools
     private readonly IEtabsAdapter _adapter;
     private readonly CsiProductSpec _product;
 
-    public CsiPluginBuilderTools(IEtabsAdapter adapter, CsiProductSpec product)
+    private readonly bool _autoAttach;
+
+    public CsiPluginBuilderTools(IEtabsAdapter adapter, CsiProductSpec product, bool autoAttach = true)
     {
         _adapter = adapter;
         _product = product;
+        _autoAttach = autoAttach;
     }
 
     private string ApiDllName => _product.ProductName.Equals("SAFE", StringComparison.OrdinalIgnoreCase)
@@ -194,6 +197,8 @@ public sealed partial class CsiPluginBuilderTools
         {
             if (string.IsNullOrWhiteSpace(tableKey))
                 return Err("table_key is required. Call get_available_tables first to find exact table keys.");
+            if (!_adapter.IsConnected && !_autoAttach)
+                return Err("Automatic attachment disabled. Explicitly connect to the intended model first.");
             if (!_adapter.IsConnected && !_adapter.AttachToRunning(out string msg))
                 return Err(msg, $"Open a CSI {_product.ProductName} {ModelExt} model first to inspect live table schemas.");
 
@@ -457,7 +462,7 @@ public sealed partial class CsiPluginBuilderTools
     //  4. BUILD & CSI CONTRACT VERIFIER (WORKS EVEN IN CLAUDE DESKTOP!)
     // =========================================================================
 
-    public string BuildAndVerifyPlugin(string projectPath, string configuration = "Release", string? apiDllPath = null)
+    public string BuildAndVerifyPlugin(string projectPath, string configuration = "Release", string? apiDllPath = null, string? targetVersion = null)
     {
         try
         {
@@ -470,7 +475,10 @@ public sealed partial class CsiPluginBuilderTools
             if (!configuration.Equals("Debug", StringComparison.OrdinalIgnoreCase) && !configuration.Equals("Release", StringComparison.OrdinalIgnoreCase))
                 return Err("configuration must be Debug or Release.");
             string cfg = configuration.Equals("Debug", StringComparison.OrdinalIgnoreCase) ? "Debug" : "Release";
-            string? resolvedDll = ResolveLocalApiDllPath(null, apiDllPath);
+            string? resolvedDll = ResolveLocalApiDllPath(targetVersion, apiDllPath);
+            if (!string.IsNullOrWhiteSpace(targetVersion) && (resolvedDll is null ||
+                !string.Equals(resolvedDll, ResolveLocalApiDllPath(targetVersion), StringComparison.OrdinalIgnoreCase)))
+                return Err("The requested major version and installed CSI API do not match.");
 
             if (resolvedDll is null) return Err($"Installed {ApiDllName} missing.");
             var clock = Stopwatch.StartNew();

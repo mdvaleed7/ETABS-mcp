@@ -6,6 +6,40 @@ namespace EtabsMcp.Tests;
 
 public class PluginSdkTests
 {
+    [Theory]
+    [InlineData("etabs")]
+    [InlineData("safe")]
+    public void DevelopmentSchemaRejectsUnknownInputsAndOfflineTableReadsDoNotAttach(string product)
+    {
+        var fake=new FakeEtabsAdapter { IsConnected=false };
+        Func<string,string?> handle = product=="safe"
+            ? new SafeMcpStdioServer(new SafeToolHandlers(fake,autoAttach:false)).HandleMessage
+            : new McpStdioServer(new EtabsToolHandlers(fake,autoAttach:false)).HandleMessage;
+        string Send(string tool,object arguments) => handle(System.Text.Json.JsonSerializer.Serialize(new
+            { jsonrpc="2.0",id=1,method="tools/call",@params=new {name=product+"_"+tool,arguments} }))!;
+        Assert.Contains("-32602",Send("inspect_oapi_dll",new { library="unsupported" }));
+        Assert.Contains("-32602",Send("inspect_oapi_dll",new { unexpected=true }));
+        Assert.Contains("-32602",Send("scaffold_native_plugin",new { template="unknown",plugin_name="P",output_dir="unused" }));
+        Assert.Contains("Automatic attachment disabled",Send("inspect_table_schema",new {table_key="X"}));
+        Assert.False(fake.IsConnected);
+    }
+
+    [Theory]
+    [InlineData("column reactions","JointReact")]
+    [InlineData("base reactions","BaseReact")]
+    [InlineData("storey drift","StoryDrifts")]
+    [InlineData("current model inside a native plugin","Main")]
+    [InlineData("create a design strip","GetAllTables")]
+    public void SearchRanksOnlyKnownMetadata(string query,string expected)
+    {
+        var names=new[]{"BaseReact","GetAllFieldsInTable","GetAllTables","GetModelFilename","JointReact","Main","StoryDrifts"};
+        var symbols=names.Select(n=>new CsiPluginBuilderTools.Symbol(n=="Main"?"A.cPluginContract":"A.Results","method",n,n)).ToArray();
+        var index=new CsiPluginBuilderTools.ApiIndex("A",null,null,"","",[],null,symbols);
+        var hits=CsiPluginBuilderTools.Search(index,query).ToArray();
+        Assert.Equal(expected,hits[0].Name);
+        Assert.All(hits,h=>Assert.Contains(h,symbols));
+    }
+
     [Fact]
     public void UnavailableVersionCannotSilentlyResolveAnotherInstallation()
     {
@@ -57,6 +91,7 @@ public class PluginSdkTests
             string project = Path.Combine(root, "Checked.csproj");
             var first = sdk.ScaffoldNativePlugin("Checked",root,uiFramework:"Headless",includeStandaloneLauncher:false);
             Assert.Equal("ok",JsonNode.Parse(first)!["status"]?.ToString());
+            Assert.Equal("error",JsonNode.Parse(sdk.BuildAndVerifyPlugin(project,targetVersion:"99"))!["status"]?.ToString());
             var original = JsonNode.Parse(sdk.BuildAndVerifyPlugin(project))!["data"]!;
             Assert.True(original["ready_for_csi_tools_menu"]!.GetValue<bool>());
             File.WriteAllText(project,File.ReadAllText(project).Replace("<AssemblyName>Checked", "<AssemblyName>Changed"));

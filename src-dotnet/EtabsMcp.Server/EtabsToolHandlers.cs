@@ -22,7 +22,7 @@ public sealed partial class EtabsToolHandlers
     {
         _etabs = etabs;
         _autoAttach = autoAttach;
-        _pluginBuilder = new CsiPluginBuilderTools(etabs, CsiProductSpec.Etabs);
+        _pluginBuilder = new CsiPluginBuilderTools(etabs, CsiProductSpec.Etabs, autoAttach);
     }
 
     private void CheckRet(object? rawRet, string methodName)
@@ -415,8 +415,8 @@ public sealed partial class EtabsToolHandlers
     public string ScaffoldNativePlugin(string pluginName, string outputDir, string description = "", string uiFramework = "NativeWpf", bool includeStandaloneLauncher = true, string? targetVersion = null, bool overwrite = false, string template = "summary") =>
         _pluginBuilder.ScaffoldNativePlugin(pluginName, outputDir, description, uiFramework, includeStandaloneLauncher, targetVersion, overwrite, template);
 
-    public string BuildAndVerifyPlugin(string projectPath, string configuration = "Release", string? apiDllPath = null) =>
-        _pluginBuilder.BuildAndVerifyPlugin(projectPath, configuration, apiDllPath);
+    public string BuildAndVerifyPlugin(string projectPath, string configuration = "Release", string? apiDllPath = null, string? targetVersion = null) =>
+        _pluginBuilder.BuildAndVerifyPlugin(projectPath, configuration, apiDllPath, targetVersion);
 
     public string GetPluginDevGuide() => _pluginBuilder.GetPluginDevGuide();
 
