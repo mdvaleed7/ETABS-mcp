@@ -1,0 +1,51 @@
+using System.IO;
+using __API__;
+namespace __PROJECT__;
+
+public static partial class Review
+{
+    static readonly string[] FrameKeys=["A","As2","As3","J","I22","I33","Mass","Weight"];
+    static readonly string[] AreaKeys=["F11","F22","F12","M11","M22","M12","V13","V23","Mass","Weight"];
+    static void ReadDetails(cSapModel m, ModelSummary summary,List<Row> rows)
+    {
+        var stories=Names(m.Story.GetNameList);
+        if(stories.Length==0) rows.Add(new("Stories","None","No story names returned.","Unavailable"));
+        foreach(var story in stories) rows.Add(new("Stories",story,"Defined story"));
+        var f=m.FrameObj; var a=m.AreaObj;
+        var frames=Names(f.GetNameList); var areas=Names(a.GetNameList);
+        if(frames.Length!=summary.FrameCount || areas.Length!=summary.AreaCount) throw new InvalidDataException("Inventory count mismatch.");
+        rows.Add(new("Model","Scope","Object and section modifiers are shown independently. Non-unit factors require review against the project basis."));
+        var seen=new HashSet<(bool,string)>();
+        foreach(bool frame in new[]{true,false})
+        foreach(string id in frame?frames:areas)
+        {
+            string kind=frame?"Frame":"Area", key=kind+" "+id;
+            string prop="",auto="",label="",story="";
+            int labelRc=frame?f.GetLabelFromName(id,ref label,ref story):a.GetLabelFromName(id,ref label,ref story);
+            int rc=frame?f.GetSection(id,ref prop,ref auto):a.GetProperty(id,ref prop);
+            var note=labelRc==0?$"{story} / {label}":"No story label (CSI "+labelRc+")";
+            bool missing=string.IsNullOrWhiteSpace(prop)||prop.Equals("None",StringComparison.OrdinalIgnoreCase)||prop.Equals("Null",StringComparison.OrdinalIgnoreCase);
+            rows.Add(new("Assignments",key,rc!=0?$"Section read failed, CSI {rc}":$"{note}   /   {prop}"+(string.IsNullOrWhiteSpace(auto)?"":"   /   auto "+auto),
+                rc!=0?"Unavailable":missing?"Missing":labelRc!=0?"Review":"Observed"));
+            double[] values=[];
+            int status=frame?f.GetModifiers(id,ref values):a.GetModifiers(id,ref values);
+            Modifiers(rows,key,frame,status,values);
+            if(rc==0 && !missing && seen.Add((frame,prop)))
+            {
+                double[] section=[];
+                int sr=frame?m.PropFrame.GetModifiers(prop,ref section):m.PropArea.GetModifiers(prop,ref section);
+                Modifiers(rows,kind+" property "+prop,frame,sr,section);
+            }
+        }
+    }
+    static void Modifiers(List<Row> rows,string key,bool frame,int rc,double[]? values)
+    {
+        var labels=frame?FrameKeys:AreaKeys;
+        if(rc!=0 || values==null || values.Length!=labels.Length || values.Any(x=>!double.IsFinite(x)))
+        {
+            rows.Add(new("Modifiers",key,$"CSI {rc}. Expected {labels.Length} finite factors.","Unavailable"));return;
+        }
+        string detail=string.Join("   ",labels.Zip(values,(k,v)=>$"{k}={v:G8}"));
+        rows.Add(new("Modifiers",key,detail,values.Any(v=>v!=1)?"Review":"Observed"));
+    }
+}

@@ -9,6 +9,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="PluginKit/*.txt" LogicalName="Kit.%(Filename)" />
+    <EmbeddedResource Include="../OptiStruct.Desktop/Infrastructure/MvvmPrimitives.cs" LogicalName="Kit.Commands" />
     <PackageReference Include="Tomlyn" Version="2.11.6" />
     <ProjectReference Include="..\OptiStruct.Core\OptiStruct.Core.csproj" />
   </ItemGroup>

@@ -53,14 +53,15 @@ public sealed partial class CsiPluginBuilderTools
 
     public string? ResolveLocalApiDllPath(string? preferredVersion = null, string? explicitDllPath = null)
     {
-        if (!string.IsNullOrWhiteSpace(explicitDllPath) && File.Exists(explicitDllPath))
-            return Path.GetFullPath(explicitDllPath);
+        if (!string.IsNullOrWhiteSpace(explicitDllPath))
+            return File.Exists(explicitDllPath) ? Path.GetFullPath(explicitDllPath) : null;
 
         var installed = _adapter.DiscoverInstalledVersions();
         if (!string.IsNullOrWhiteSpace(preferredVersion))
         {
-            string digits = preferredVersion.Trim().TrimStart('v', 'V');
-            if (int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ver))
+            string digits = preferredVersion.Trim();
+            if (digits.StartsWith('v') || digits.StartsWith('V')) digits = digits[1..];
+            if (int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out int ver))
             {
                 var match = installed.FirstOrDefault(i => i.MajorVersion == ver);
                 if (match is not null)
@@ -69,6 +70,7 @@ public sealed partial class CsiPluginBuilderTools
                     if (File.Exists(candidate)) return candidate;
                 }
             }
+            return null;
         }
 
         foreach (var inst in installed)
@@ -89,14 +91,18 @@ public sealed partial class CsiPluginBuilderTools
         string? version = null,
         string? dllPath = null,
         int maxTypes = 20,
-        int maxMethodsPerType = 40)
+        int maxMethodsPerType = 40, string? query = null, string library = "product", int offset = 0)
     {
         try
         {
+            if (query != null) return SearchApi(query, version, library, offset, maxTypes);
+            if (library is not ("product" or "common")) return Err("library must be product or common.");
+            if (offset < 0) return Err("Negative offset.");
             string? resolvedDll = ResolveLocalApiDllPath(version, dllPath);
             if (string.IsNullOrEmpty(resolvedDll))
                 return Err($"Could not locate local {ApiDllName} for CSI {_product.ProductName}.",
-                    $"Install CSI {_product.ProductName} or pass an explicit dll_path to {ApiDllName}.");
+                    $"Verify the installed CSI {_product.ProductName} major version. No fallback was used.");
+            if (library == "common") resolvedDll = Path.Combine(Path.GetDirectoryName(resolvedDll)!, "CSiAPIv1.dll");
 
             var alc = new AssemblyLoadContext($"CsiInspect_{Guid.NewGuid():N}", isCollectible: true);
             try
@@ -111,6 +117,7 @@ public sealed partial class CsiPluginBuilderTools
                 var matchedTypes = allTypes
                     .Where(t => string.IsNullOrWhiteSpace(typeFilter) ||
                                 t.Name.Contains(typeFilter, StringComparison.OrdinalIgnoreCase))
+                    .Where(t => string.IsNullOrWhiteSpace(methodFilter) || t.GetMembers().Any(m => m.Name.Contains(methodFilter, StringComparison.OrdinalIgnoreCase)))
                     .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
@@ -118,7 +125,7 @@ public sealed partial class CsiPluginBuilderTools
                 int takeMethods = Math.Clamp(maxMethodsPerType, 1, 200);
                 var results = new List<object>(Math.Min(matchedTypes.Count, takeTypes));
 
-                foreach (var t in matchedTypes.Take(takeTypes))
+                foreach (var t in matchedTypes.Skip(offset).Take(takeTypes))
                 {
                     if (t.IsEnum)
                     {
@@ -159,7 +166,9 @@ public sealed partial class CsiPluginBuilderTools
                 return Ok(new
                 {
                     product = $"CSI {_product.ProductName}",
-                    dll_path = resolvedDll,
+                    dll_path = resolvedDll, library, offset,
+                    file_version = FileVersionInfo.GetVersionInfo(resolvedDll).FileVersion,
+                    next_offset = offset + results.Count < matchedTypes.Count ? offset + results.Count : (int?)null,
                     assembly_full_name = asm.FullName,
                     target_framework = targetFramework ?? "unknown",
                     total_exported_types = allTypes.Length,
@@ -208,17 +217,23 @@ public sealed partial class CsiPluginBuilderTools
             var units = ComEtabsAdapter.ToStringArray(fArgs[6]);
             var importable = ComEtabsAdapter.ToBoolArray(fArgs[7]);
 
+            if (numFields is < 1 or > 1024 || new[] { keys.Length, names.Length, descs.Length, units.Length, importable.Length }.Any(n => n != numFields)
+                || keys.Any(string.IsNullOrWhiteSpace) || keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != numFields)
+                return Err("Missing, duplicate or inconsistent table metadata. Recheck the key and product version.");
+
             var fields = Enumerable.Range(0, numFields).Select(i => new
             {
-                field_key = i < keys.Length ? keys[i] : "",
-                field_name = i < names.Length ? names[i] : "",
-                description = i < descs.Length ? descs[i] : "",
-                units = i < units.Length ? units[i] : "",
-                is_importable = i < importable.Length && importable[i]
+                field_key = keys[i], field_name = names[i], description = descs[i], units = units[i],
+                is_importable = importable[i],
+                access = importable[i] ? "import_candidate" : "read_only",
+                data_type = "unknown", required = (bool?)null
             }).ToList();
 
             var sampleRows = new List<Dictionary<string, string?>>();
-            int totalRecords = 0;
+            int? totalRecords = null;
+            string sampleStatus = "not_requested";
+            string? diagnostic = null;
+            var host = _adapter.GetStatus();
             if (includeSampleRows && sampleRowCount > 0)
             {
                 try
@@ -226,25 +241,31 @@ public sealed partial class CsiPluginBuilderTools
                     object?[] dArgs = { tableKey, Array.Empty<string>(), "", 0, Array.Empty<string>(), 0, Array.Empty<string>() };
                     int dRet = Convert.ToInt32(_adapter.InvokeCom("DatabaseTables", "GetTableForDisplayArray", dArgs, new[] { 1, 3, 4, 5, 6 }),
                         CultureInfo.InvariantCulture);
-                    if (dRet == 0)
+                    if (dRet != 0) throw new InvalidDataException($"GetTableForDisplayArray returned {dRet}.");
+                    var incFields = ComEtabsAdapter.ToStringArray(dArgs[4]);
+                    int count = Convert.ToInt32(dArgs[5], CultureInfo.InvariantCulture);
+                    var flat = ComEtabsAdapter.ToStringArray(dArgs[6]);
+                    if (count < 0 || (count > 0 && incFields.Length == 0) ||
+                        (long)count * incFields.Length != flat.Length || incFields.Any(k => !keys.Contains(k)) ||
+                        incFields.Distinct(StringComparer.OrdinalIgnoreCase).Count() != incFields.Length ||
+                        (dArgs[3] is int version && version != 0 && version != tableVersion))
+                        throw new InvalidDataException("Display version, columns or cell count disagree with the live schema.");
+                    for (int r = 0; r < Math.Min(count, Math.Clamp(sampleRowCount, 1, 25)); r++)
                     {
-                        var incFields = ComEtabsAdapter.ToStringArray(dArgs[4]);
-                        totalRecords = Convert.ToInt32(dArgs[5], CultureInfo.InvariantCulture);
-                        var flat = ComEtabsAdapter.ToStringArray(dArgs[6]);
-                        int take = Math.Min(totalRecords, Math.Clamp(sampleRowCount, 1, 25));
-                        for (int r = 0; r < take; r++)
-                        {
-                            var row = new Dictionary<string, string?>(incFields.Length);
-                            for (int c = 0; c < incFields.Length; c++)
-                            {
-                                int idx = r * incFields.Length + c;
-                                row[incFields[c]] = idx < flat.Length ? flat[idx] : null;
-                            }
-                            sampleRows.Add(row);
-                        }
+                        var row = new Dictionary<string, string?>();
+                        for (int c = 0; c < incFields.Length; c++)
+                            row[incFields[c]] = TrimOutput(flat[r * incFields.Length + c] ?? "", 512);
+                        sampleRows.Add(row);
                     }
+                    sampleStatus = count == 0 ? "empty" : "available";
+                    totalRecords = count;
                 }
-                catch { /* non-fatal if table is currently empty */ }
+                catch (Exception ex)
+                {
+                    sampleRows.Clear();
+                    sampleStatus = "error";
+                    diagnostic = TrimOutput(ex.Message, 512);
+                }
             }
 
             return Ok(new
@@ -252,11 +273,14 @@ public sealed partial class CsiPluginBuilderTools
                 product = $"CSI {_product.ProductName}",
                 table_key = tableKey,
                 table_version = tableVersion,
+                host_version = host.EtabsVersion, present_units = host.PresentUnits, locked = host.ModelIsLocked,
+                sample_status = sampleStatus, sample_error = diagnostic,
+                limitations = "Importable is not proof of editability. Types, mandatory fields and analysis/design prerequisites require separate vendor evidence. Display scope follows the current selection.",
                 field_count = numFields,
                 fields,
                 total_display_records = totalRecords,
                 sample_rows = sampleRows
-            }, $"Inspected schema of '{tableKey}' ({numFields} field(s), {totalRecords} live row(s)).");
+            }, $"Inspected schema of '{tableKey}' ({numFields} field(s), sample {sampleStatus}).");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
@@ -275,7 +299,7 @@ public sealed partial class CsiPluginBuilderTools
         string uiFramework = "NativeWpf",
         bool includeStandaloneLauncher = true,
         string? targetVersion = null,
-        bool overwrite = false)
+        bool overwrite = false, string template = "summary")
     {
         try
         {
@@ -295,6 +319,33 @@ public sealed partial class CsiPluginBuilderTools
                     $"GUI framework '{uiFramework}' is not supported. Use 'NativeWpf' (styled framework-only WPF), 'WpfUi' (standalone only; native reload risk), or 'Headless'. WinForms and unstyled raw WPF remain unsupported.")
             };
 
+            string? title = template switch
+            {
+                "summary" => cleanName,
+                "model-audit" when ApiNamespace == "ETABSv1" => "ETABS Model Quality Auditor",
+                "foundation-results" when ApiNamespace == "SAFEv1" => "SAFE Foundation Results Viewer",
+                "dashboard" => "Engineering dashboard",
+                "results" => "Analysis results",
+                "report" => "Model report",
+                "loads" => "Load generation preview",
+                "modification" => "Model modification preview",
+                "design" => "Structural design inputs",
+                "optimization" => "Optimization study",
+                _ => null
+            };
+            if (title == null || (template != "summary" && ui != "NativeWpf"))
+                return Err("Unknown or incompatible template. Review templates require NativeWpf and the matching CSI product.");
+            if (cleanName.Length > 80 || description.Length > 600 || description.Contains("$(") || description.Contains("@(") || description.Contains("%("))
+                return Err("Name or description exceeds the limit or contains MSBuild expressions.");
+            string Kit(string part)
+            {
+                using var stream = typeof(CsiPluginBuilderTools).Assembly.GetManifestResourceStream("Kit." + part)
+                    ?? throw new InvalidOperationException($"Missing SDK resource {part}.");
+                using var reader = new StreamReader(stream);
+                return reader.ReadToEnd().Replace("__API__",ApiNamespace).Replace("__PRODUCT__",_product.ProductName)
+                    .Replace("__TITLE__",title).Replace("__TEMPLATE__",template).Replace("__PROJECT__",cleanName);
+            }
+
             string rootDir = Path.GetFullPath(outputDir);
             string csprojPath = Path.Combine(rootDir, $"{cleanName}.csproj");
             if (File.Exists(csprojPath) && !overwrite)
@@ -309,12 +360,14 @@ public sealed partial class CsiPluginBuilderTools
                     return Err("Changing an existing scaffold UI framework is not safe in place.", "Choose a new output_dir; preserve original files.");
             }
 
+            string? detectedDll = ResolveLocalApiDllPath(targetVersion);
+            if (!string.IsNullOrWhiteSpace(targetVersion) && detectedDll is null)
+                return Err("Requested product major version is not installed. No fallback was used.");
             Directory.CreateDirectory(rootDir);
             string desc = string.IsNullOrWhiteSpace(description)
                 ? $"Native CSI {_product.ProductName} (.NET 8, {ui}) structural engineering automation plugin."
                 : description.Trim();
 
-            string? detectedDll = ResolveLocalApiDllPath(targetVersion);
             var createdFiles = new List<string>();
             var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
@@ -327,7 +380,16 @@ public sealed partial class CsiPluginBuilderTools
             }
 
             // 1) Main CSI cPluginContract .csproj (WPF-UI 4.3.0)
-            Write($"{cleanName}.csproj", BuildPluginCsproj(cleanName, desc, ui, detectedDll));
+            string project = BuildPluginCsproj(cleanName, desc, ui, detectedDll);
+            if (template != "summary")
+                project = project.Replace("</Project>", """
+  <ItemGroup>
+    <Page Remove="Review.xaml" />
+    <EmbeddedResource Include="Review.xaml" LogicalName="Review.xaml" />
+  </ItemGroup>
+</Project>
+""");
+            Write($"{cleanName}.csproj", project);
 
             // 2) cPlugin.cs — verified CSI cPluginContract entry point
             Write("cPlugin.cs", ui == "NativeWpf" ? BuildNativeWpfEntry(cleanName, desc) : BuildCPluginCs(cleanName, desc, ui));
@@ -343,8 +405,15 @@ public sealed partial class CsiPluginBuilderTools
                 Write("MainWindow.xaml.cs", BuildWpfUiMainWindowCs(cleanName));
             }
 
-            if (ui == "NativeWpf")
-                Write("MainWindow.cs", BuildNativeWpfWindow(cleanName));
+            if (template != "summary")
+            {
+                Write("MainWindow.cs", Kit("Window"));
+                Write("MvvmPrimitives.cs", Kit("Commands"));
+                Write("Review.cs", Kit("Review"));
+                Write("Review.xaml", Kit("Layout"));
+                Write("Capture.cs", Kit(template switch { "model-audit" => "Audit", "foundation-results" => "Foundation", _ => "General" }));
+            }
+            else if (ui == "NativeWpf") Write("MainWindow.cs", BuildNativeWpfWindow(cleanName));
 
             // 5) Optional standalone WPF launcher for rapid debugging against a live running ETABS/SAFE window
             string? launcherCsproj = null;
@@ -361,7 +430,8 @@ public sealed partial class CsiPluginBuilderTools
             return Ok(new
             {
                 product = $"CSI {_product.ProductName}",
-                plugin_name = cleanName,
+                plugin_name = cleanName, template, read_only_by_default = true,
+                evidence = "Scaffold only. Verify on a dedicated test model. Preview templates do not grant write access or certify a design.",
                 ui_framework = ui,
                 gui_library = ui == "WpfUi" ? $"{WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion} ({WpfUiCatalogTools.SourceRepo})" : ui == "NativeWpf" ? "Microsoft WPF framework controls (window-scoped styled native candidate; no Wpf.Ui dependency)" : "None (Headless)",
                 native_host_reload_verified = false,
@@ -397,9 +467,13 @@ public sealed partial class CsiPluginBuilderTools
             if (!File.Exists(fullCsproj) || !fullCsproj.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
                 return Err($"Not a valid .csproj file: '{fullCsproj}'.");
 
+            if (!configuration.Equals("Debug", StringComparison.OrdinalIgnoreCase) && !configuration.Equals("Release", StringComparison.OrdinalIgnoreCase))
+                return Err("configuration must be Debug or Release.");
             string cfg = configuration.Equals("Debug", StringComparison.OrdinalIgnoreCase) ? "Debug" : "Release";
             string? resolvedDll = ResolveLocalApiDllPath(null, apiDllPath);
 
+            if (resolvedDll is null) return Err($"Installed {ApiDllName} missing.");
+            var clock = Stopwatch.StartNew();
             var psi = new ProcessStartInfo("dotnet")
             {
                 WorkingDirectory = Path.GetDirectoryName(fullCsproj)!,
@@ -416,63 +490,64 @@ public sealed partial class CsiPluginBuilderTools
             if (!string.IsNullOrEmpty(resolvedDll))
                 psi.ArgumentList.Add($"-p:CsiApiDllPath={resolvedDll}");
 
-            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start 'dotnet build'.");
-            string stdout = proc.StandardOutput.ReadToEnd();
-            string stderr = proc.StandardError.ReadToEnd();
-            if (!proc.WaitForExit(180_000))
+            // Ask this build for its actual output. Never select a stale DLL from another target.
+            string result = Path.Combine(psi.WorkingDirectory, $".sdk-{Guid.NewGuid():N}.json");
+            psi.ArgumentList.Add("-t:Build");
+            psi.ArgumentList.Add("-getProperty:TargetPath,TargetFramework,PlatformTarget");
+            psi.ArgumentList.Add("-getResultOutputFile:" + result);
+            string builtDll, target, platform, stdout;
+            object[] diagnostics;
+            try
             {
-                try { proc.Kill(entireProcessTree: true); } catch { }
-                return Err("dotnet build timed out after 180 seconds.");
+                using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start 'dotnet build'.");
+                var output = proc.StandardOutput.ReadToEndAsync();
+                var error = proc.StandardError.ReadToEndAsync();
+                if (!proc.WaitForExit(180_000))
+                {
+                    try { proc.Kill(entireProcessTree:true); } catch (InvalidOperationException) { }
+                    return Err("dotnet build timed out after 180 seconds.");
+                }
+                if (!Task.WaitAll([output,error], 5000)) return Err("Build streams did not close.");
+                stdout = output.Result + "\n" + error.Result;
+                diagnostics = stdout.Split('\n').Select(l => l.Trim()).Distinct()
+                    .Select(l => Regex.Match(l, @"^(?<where>.*?)\s*:?\s*(?<level>error|warning)\s+(?<code>[A-Z]+\d+)\s*:\s*(?<text>.*)$",RegexOptions.IgnoreCase))
+                    .Where(m => m.Success).Take(25)
+                    .Select(m => (object)new { location = TrimOutput(m.Groups["where"].Value,256), severity = m.Groups["level"].Value,
+                        code = m.Groups["code"].Value, message = TrimOutput(m.Groups["text"].Value,512) }).ToArray();
+                if (proc.ExitCode != 0)
+                    return JsonSerializer.Serialize(new { status="error", error=$"dotnet build failed with exit code {proc.ExitCode}.",
+                        build_succeeded=false, diagnostics, suggestion=TrimOutput(stdout,3500), elapsed_ms=clock.ElapsedMilliseconds });
+                if (!File.Exists(result)) return Err("Build returned no MSBuild TargetPath evidence.");
+                using var doc = JsonDocument.Parse(File.ReadAllText(result));
+                var properties = doc.RootElement.GetProperty("Properties");
+                builtDll = properties.GetProperty("TargetPath").GetString()!;
+                target = properties.GetProperty("TargetFramework").GetString()!;
+                platform = properties.GetProperty("PlatformTarget").GetString()!;
+                if (!Path.IsPathFullyQualified(builtDll) || !Path.GetExtension(builtDll).Equals(".dll", StringComparison.OrdinalIgnoreCase) ||
+                    !File.Exists(builtDll) || !Path.GetFullPath(builtDll).StartsWith(psi.WorkingDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    return Err("Missing or out-of-project TargetPath. No fallback DLL was inspected.");
             }
-
-            if (proc.ExitCode != 0)
-            {
-                return Err($"dotnet build failed with exit code {proc.ExitCode}.",
-                    TrimOutput(stdout + "\n" + stderr, 3500));
-            }
-
-            string asmName = Path.GetFileNameWithoutExtension(fullCsproj);
-            string binDir = Path.Combine(Path.GetDirectoryName(fullCsproj)!, "bin");
-            string? builtDll = Directory.Exists(binDir)
-                ? Directory.GetFiles(binDir, "*.dll", SearchOption.AllDirectories)
-                    .Where(f => f.Contains(Path.DirectorySeparatorChar + cfg + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
-                                !f.EndsWith(ApiDllName, StringComparison.OrdinalIgnoreCase) &&
-                                Path.GetFileName(f).Equals(asmName + ".dll", StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .FirstOrDefault()
-                : null;
-
-            if (builtDll is null)
-            {
-                builtDll = Directory.Exists(binDir)
-                    ? Directory.GetFiles(binDir, "*.dll", SearchOption.AllDirectories)
-                        .Where(f => f.Contains(Path.DirectorySeparatorChar + cfg + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
-                                    !Path.GetFileName(f).Equals(ApiDllName, StringComparison.OrdinalIgnoreCase) &&
-                                    File.Exists(Path.ChangeExtension(f, ".deps.json")))
-                        .OrderByDescending(File.GetLastWriteTimeUtc)
-                        .FirstOrDefault()
-                    : null;
-            }
-
-            if (builtDll is null)
-                return Ok(new { build_succeeded = true, output = TrimOutput(stdout, 2000) },
-                    "Build succeeded, but compiled plugin DLL could not be auto-located for contract reflection.");
+            finally { if (File.Exists(result)) File.Delete(result); }
 
             bool expectsWpfUi = File.ReadAllText(fullCsproj).Contains("WPF-UI", StringComparison.OrdinalIgnoreCase);
             var verification = VerifyCompiledPluginDll(builtDll, resolvedDll, expectsWpfUi);
             bool allPass = verification.HasCPluginContract && verification.HasMainMethod && verification.HasInfoMethod &&
                            verification.HasDepsJson && verification.Is64BitCompatible && !verification.RedistributedProprietaryCsiDll &&
-                           (!expectsWpfUi || verification.HasWpfUiDeployed);
+                           verification.TargetFramework == ".NETCoreApp,Version=v8.0" && target.StartsWith("net8.0-windows", StringComparison.OrdinalIgnoreCase) &&
+                           platform.Equals("x64",StringComparison.OrdinalIgnoreCase) && verification.MissingDependencies.Length == 0 &&
+                           !verification.HasWpfUiDeployed && !expectsWpfUi;
 
             return Ok(new
             {
                 build_succeeded = true,
-                plugin_dll_path = builtDll,
+                plugin_dll_path = builtDll, configuration = cfg, target, platform, diagnostics, elapsed_ms = clock.ElapsedMilliseconds,
+                sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(builtDll))),
+                inspected_api = resolvedDll, api_version = FileVersionInfo.GetVersionInfo(resolvedDll).FileVersion,
                 contract_verification = verification,
                 ready_for_csi_tools_menu = allPass && !expectsWpfUi,
                 native_host_runtime_verified = false,
                 native_host_warning = expectsWpfUi ? "WPF-UI 4.3.0 cross-context metadata collision reproduced. Standalone only; not native-menu ready." : "Compile/contract checks only; native host repeat-launch verification required.",
-                registration_steps = expectsWpfUi ? new[] { "Do not register this WPF-UI build in CSI; use standalone launcher." } : new[]
+                registration_steps = !allPass ? new[] { "Do not register. Review framework, contract, platform, dependencies and build diagnostics." } : new[]
                 {
                     $"Open CSI {_product.ProductName} (v22/v23/v24).",
                     "Go to Tools -> Add/Show Plugins...",
@@ -511,6 +586,9 @@ public sealed partial class CsiPluginBuilderTools
                 removed_gui_frameworks = new[] { "WinForms (removed)", "Unstyled raw WPF (removed)" },
                 no_app_xaml_rule = "Inside CSI host processes, Application.Current may be null. NativeWpf uses only window-scoped resources and framework controls, without global custom WPF metadata or compiled pack URI lookup. Standalone WpfUi uses its scoped dictionaries."
             },
+            templates = new[] { "summary", isSafe ? "foundation-results" : "model-audit", "results", "dashboard", "report", "loads", "modification", "design", "optimization" },
+            workspace = "New subdirectory of --plugin-workspace only. Review before restarting with --trusted-plugin-project for that exact project.",
+            discovery = "inspect_oapi_dll(query,version,library,offset) ranks installed symbols. Use product or common. Match table versions and display scope before reading rows.",
             recommended_plugin_target = "net8.0-windows (x64) with <UseWPF>true</UseWPF>, <EnableDynamicLoading>true</EnableDynamicLoading>, and <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>",
             mandatory_plugin_contract = new
             {
@@ -552,7 +630,7 @@ public sealed partial class CsiPluginBuilderTools
                 "5) Implement pure engineering calculations in PluginEngine.cs and use MainWindow.cs for native window controls.",
                 "6) Compile and check contract, then verify repeated launch/close in the actual CSI host with a disposable model. Build checks alone are not runtime verification."
             }
-        }, $"CSI {_product.ProductName} native .NET 8 + WPF-UI ({WpfUiCatalogTools.NuGetVersion}) plugin development guide.");
+        }, $"CSI {_product.ProductName} NativeWpf .NET 8 plugin development guide.");
     }
 
     // =========================================================================
@@ -569,7 +647,7 @@ public sealed partial class CsiPluginBuilderTools
         bool HasWpfUiDeployed,
         bool RedistributedProprietaryCsiDll,
         string? PluginClassFullName,
-        List<string> Warnings);
+        List<string> Warnings, string? TargetFramework, string[] Dependencies, string[] MissingDependencies);
 
     private PluginContractReport VerifyCompiledPluginDll(string builtDll, string? csiApiDllPath, bool expectsWpfUi)
     {
@@ -582,7 +660,7 @@ public sealed partial class CsiPluginBuilderTools
         if (expectsWpfUi && !hasWpfUi)
             warnings.Add("Wpf.Ui.dll was not copied to output directory — add <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>.");
 
-        bool redistributedCsi = File.Exists(Path.Combine(outDir, ApiDllName));
+        bool redistributedCsi = new[] { "ETABSv1.dll", "SAFEv1.dll", "CSiAPIv1.dll" }.Any(n => File.Exists(Path.Combine(outDir,n)));
         if (redistributedCsi) warnings.Add($"Proprietary {ApiDllName} was copied to output directory — set <Private>false</Private> on the Reference.");
 
         var alc = new PluginVerifyLoadContext(outDir, csiApiDllPath);
@@ -591,8 +669,25 @@ public sealed partial class CsiPluginBuilderTools
             using var pluginStream = new MemoryStream(File.ReadAllBytes(builtDll));
             Assembly asm = alc.LoadFromStream(pluginStream);
             asm.ManifestModule.GetPEKind(out PortableExecutableKinds peKind, out ImageFileMachine machine);
-            bool is64Ok = !peKind.HasFlag(PortableExecutableKinds.Required32Bit) && machine != ImageFileMachine.I386;
-            if (!is64Ok) warnings.Add("Compiled DLL targets 32-bit x86; CSI ETABS/SAFE require x64 (<PlatformTarget>x64</PlatformTarget>).");
+            bool is64Ok = !peKind.HasFlag(PortableExecutableKinds.Required32Bit) && machine == ImageFileMachine.AMD64;
+            string? framework = asm.GetCustomAttribute<System.Runtime.Versioning.TargetFrameworkAttribute>()?.FrameworkName;
+            var refs = asm.GetReferencedAssemblies().Select(n => n.Name!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (hasDeps)
+            {
+                using var deps = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(builtDll,".deps.json")));
+                foreach (var target in deps.RootElement.GetProperty("targets").EnumerateObject())
+                foreach (var package in target.Value.EnumerateObject())
+                if (package.Value.TryGetProperty("runtime",out var runtime))
+                foreach (var asset in runtime.EnumerateObject())
+                    if (asset.Name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase)) refs.Add(Path.GetFileNameWithoutExtension(asset.Name));
+            }
+            hasWpfUi |= refs.Contains("Wpf.Ui");
+            if (hasWpfUi) warnings.Add("WPF-UI present or referenced. Native reload collision risk.");
+            var missing = refs.Where(n => n != ApiNamespace && !n.StartsWith("System.",StringComparison.Ordinal) &&
+                n is not ("System" or "mscorlib" or "netstandard" or "Microsoft.CSharp" or "PresentationFramework" or "PresentationCore" or "WindowsBase" or "System.Xaml" or "Microsoft.Win32.Primitives" or "Microsoft.Win32.Registry") &&
+                !File.Exists(Path.Combine(outDir,n+".dll"))).Order().ToArray();
+            foreach (var n in missing) warnings.Add($"Missing managed dependency: {n}.dll");
+            if (!is64Ok) warnings.Add("Compiled DLL does not target AMD64; CSI ETABS/SAFE require x64 (<PlatformTarget>x64</PlatformTarget>).");
 
             Type[] loadableTypes;
             try
@@ -604,31 +699,25 @@ public sealed partial class CsiPluginBuilderTools
                 loadableTypes = rtle.Types.Where(t => t is not null).Cast<Type>().ToArray();
             }
 
-            Type? cPluginType = loadableTypes.FirstOrDefault(t => t.IsPublic && t.Name == "cPlugin" && t.IsClass && !t.IsAbstract)
-                ?? loadableTypes.FirstOrDefault(t =>
-                    t.IsPublic && t.IsClass && !t.IsAbstract && t.GetInterfaces().Any(i => i.Name == "cPluginContract"));
-
-            if (cPluginType is null)
+            var candidates = loadableTypes.Where(t => t.IsPublic && t.IsClass && t.Name == "cPlugin" &&
+                !t.IsAbstract && !t.ContainsGenericParameters && t.GetConstructor(Type.EmptyTypes) != null).ToArray();
+            var plugin = candidates.Length == 1 ? candidates[0] : null;
+            if (plugin is null) warnings.Add("Expected exactly one public concrete cPlugin with a public default constructor.");
+            var api = alc.LoadFromAssemblyName(AssemblyName.GetAssemblyName(csiApiDllPath!));
+            var contract = api.GetType(ApiNamespace + ".cPluginContract", throwOnError:true)!;
+            bool hasContract = plugin != null && contract.IsAssignableFrom(plugin);
+            if (!hasContract) warnings.Add($"Missing installed {contract.FullName} implementation.");
+            bool Implements(string method)
             {
-                warnings.Add($"No public class 'cPlugin' implementing {ApiNamespace}.cPluginContract was found.");
-                return new PluginContractReport(false, false, false, false, hasDeps, is64Ok, hasWpfUi, redistributedCsi, null, warnings);
+                if (!hasContract) return false;
+                var map = plugin!.GetInterfaceMap(contract);
+                int i = Array.FindIndex(map.InterfaceMethods, m => m.Name == method);
+                return i >= 0 && map.TargetMethods[i].IsPublic && map.TargetMethods[i].Name == method;
             }
-
-            bool hasContract = cPluginType.GetInterfaces().Any(i => i.FullName == $"{ApiNamespace}.cPluginContract" || i.Name == "cPluginContract");
-            if (!hasContract) warnings.Add($"Class '{cPluginType.FullName}' does not implement {ApiNamespace}.cPluginContract.");
-
-            var mainM = cPluginType.GetMethod("Main");
-            bool hasMain = mainM is not null && mainM.GetParameters().Length == 2 &&
-                           mainM.GetParameters()[0].ParameterType.IsByRef &&
-                           mainM.GetParameters()[1].ParameterType.IsByRef;
-            if (!hasMain) warnings.Add("Missing expected Main(ref cSapModel, ref cPluginCallback) signature.");
-
-            var infoM = cPluginType.GetMethod("Info");
-            bool hasInfo = infoM is not null && infoM.ReturnType == typeof(int) &&
-                           infoM.GetParameters().Length == 1 && infoM.GetParameters()[0].ParameterType.IsByRef;
-            if (!hasInfo) warnings.Add("Missing expected int Info(ref string Text) signature.");
-
-            return new PluginContractReport(true, hasContract, hasMain, hasInfo, hasDeps, is64Ok, hasWpfUi, redistributedCsi, cPluginType.FullName, warnings);
+            bool main = Implements("Main"), info = Implements("Info");
+            if (!main || !info) warnings.Add("Implement the public Main and Info members of the installed interface implicitly.");
+            return new PluginContractReport(plugin != null, hasContract, main, info, hasDeps, is64Ok, hasWpfUi, redistributedCsi,
+                plugin?.FullName, warnings, framework, refs.Order().ToArray(), missing);
         }
         finally
         {
@@ -1323,9 +1412,9 @@ dotnet run --project Launcher\{name}.Launcher.csproj
     {
         var ps = m.GetParameters().Select(p =>
         {
-            string dir = p.IsOut ? "out " : (p.ParameterType.IsByRef ? "ref " : "");
+            string dir = Direction(p);
             Type pt = p.ParameterType.IsByRef ? p.ParameterType.GetElementType()! : p.ParameterType;
-            string def = p.HasDefaultValue ? $" = {FormatDefaultValue(p.DefaultValue)}" : "";
+            string def = DefaultText(p) is { } value ? $" = {value}" : "";
             return $"{dir}{FormatTypeName(pt)} {p.Name}{def}";
         });
         return $"{FormatTypeName(m.ReturnType)} {m.Name}({string.Join(", ", ps)})";
@@ -1334,7 +1423,7 @@ dotnet run --project Launcher\{name}.Launcher.csproj
     private static string FormatTypeName(Type t)
     {
         if (t.IsByRef) t = t.GetElementType()!;
-        if (t.IsArray) return FormatTypeName(t.GetElementType()!) + "[]";
+        if (t.IsArray) return FormatTypeName(t.GetElementType()!) + "[" + new string(',', t.GetArrayRank() - 1) + "]";
         return t.FullName switch
         {
             "System.Void" => "void",

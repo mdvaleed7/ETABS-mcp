@@ -1,0 +1,102 @@
+using System.Globalization;
+using System.IO;
+using __API__;
+namespace __PROJECT__;
+
+public static partial class Review
+{
+    const string Soil = "Soil Pressures";
+    const string Punch = "Concrete Slab Design - Punching Shear Data";
+    static void ReadDetails(cSapModel m,ModelSummary summary,List<Row> rows)
+    {
+        var areas=Names(m.AreaObj.GetNameList);
+        if(areas.Length!=summary.AreaCount) throw new InvalidDataException("Area roster changed.");
+        if(areas.Length==0) rows.Add(new("Geometry","No areas","No area objects returned.","Missing"));
+        var coordinates=new Dictionary<string,string>();
+        foreach(var area in areas)
+        {
+            int np=0; string[] points=[]; string property="";
+            Check(m.AreaObj.GetPoints(area,ref np,ref points));
+            if(points==null || np<3 || np!=points.Length) throw new InvalidDataException("Incomplete boundary "+area);
+            int propRc=m.AreaObj.GetProperty(area,ref property);
+            foreach(var point in points)
+            {
+                if(coordinates.ContainsKey(point)) continue;
+                double x=0,y=0,z=0;
+                Check(m.PointObj.GetCoordCartesian(point,ref x,ref y,ref z));
+                if(!double.IsFinite(x)||!double.IsFinite(y)||!double.IsFinite(z)) throw new InvalidDataException("Invalid coordinates.");
+                coordinates[point]=$"{point} ({x:G8}, {y:G8}, {z:G8})";
+            }
+            rows.Add(new("Geometry",area,(propRc==0?property:"Property unavailable")+
+                "   /   global XYZ in display units   /   "+string.Join("   ",points.Select(p=>coordinates[p])),propRc==0?"Observed":"Unavailable"));
+        }
+        var combos=Names(m.RespCombo.GetNameList);
+        if(combos.Length==0) rows.Add(new("Combinations","None","No load combinations returned.","Missing"));
+        foreach(string combo in combos) rows.Add(new("Combinations",combo,"Defined combination. Verify design selection separately."));
+        int n=0;string[] cases=[]; int[] status=[];
+        Check(m.Analyze.GetCaseStatus(ref n,ref cases,ref status));
+        if(n!=cases.Length || n!=status.Length || cases.Distinct().Count()!=n) throw new InvalidDataException("Incomplete case status.");
+        for(int i=0;i<n;i++) rows.Add(new("Cases",cases[i],"CSI analysis status "+status[i],status[i]==4?"Finished":"Review"));
+        if(!summary.IsLocked || !status.Contains(4))
+        {
+            rows.Add(new("Results","Stale risk","Model unlocked or no finished analysis. Results withheld.","Stale risk"));return;
+        }
+        rows.Add(new("Results","Scope","Current display filters only. A finished case cannot establish design freshness. Confirm combinations and design run independently.","Review"));
+        foreach(string k in new[]{Soil,Punch})
+        {
+            string group=k==Soil?"Soil pressure":"Punching";
+            try
+            {
+                var table=ReadTable(m.DatabaseTables,k);
+                if(table.Length==0) throw new InvalidDataException("No rows for this display scope.");
+                rows.AddRange(table);
+            }
+            catch(Exception ex){ rows.Add(new(group,"No result",ex.Message,"Unavailable")); }
+        }
+    }
+
+    static Row[] ReadTable(cDatabaseTables db,string key)
+    {
+        int v=0,n=0;string[] keys=[],names=[],descriptions=[],units=[];bool[] editable=[];
+        Check(db.GetAllFieldsInTable(key,ref v,ref n,ref keys,ref names,ref descriptions,ref units,ref editable));
+        if(n<=0 || n!=keys.Length || n!=units.Length || keys.Distinct().Count()!=n) throw new InvalidDataException("Incomplete field metadata.");
+        string Unit(string field)
+        {
+            int i=Array.IndexOf(keys,field);
+            if(i<0 || string.IsNullOrWhiteSpace(units[i])) throw new InvalidDataException(field+" units unavailable.");
+            return units[i];
+        }
+        int display=0,count=0;string[] wanted=[],cols=[],raw=[];
+        Check(db.GetTableForDisplayArray(key,ref wanted,"",ref display,ref cols,ref count,ref raw));
+        if(count==0) return [];
+        if(v!=display || count<0 || cols.Length==0 || cols.Distinct().Count()!=cols.Length ||
+            cols.Any(c=>!keys.Contains(c)) || (long)count*cols.Length!=raw.Length) throw new InvalidDataException("Table layout or version mismatch.");
+        var map=cols.Select((c,i)=>(c,i)).ToDictionary(x=>x.c,x=>x.i);
+        var results=new List<Row>();
+        for(int r=0;r<count;r++)
+        {
+            string Cell(string k)=>map.TryGetValue(k,out int i)?raw[r*cols.Length+i]??"":"";
+            bool Number(string k,out double value)=>double.TryParse(Cell(k),NumberStyles.Float,CultureInfo.InvariantCulture,out value) && double.IsFinite(value);
+            if(key==Soil)
+            {
+                string id=Cell("OutputCase"),joint=Cell("Joint"),area=Cell("UniqueName");
+                if(string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(joint) || string.IsNullOrWhiteSpace(area) || !Number("SoilPressure",out _))
+                    throw new InvalidDataException("Missing area, case, joint or finite SoilPressure.");
+                results.Add(new("Soil pressure",id,$"Area {area} / {Cell("ShellElm")} / joint {joint}     {Cell("SoilPressure")} {Unit("SoilPressure")}   (CSI sign)"));
+            }
+            else
+            {
+                string point=Cell("Point"),state=Cell("Status"),combo=Cell("Combo");
+                if(string.IsNullOrWhiteSpace(point)) throw new InvalidDataException("Missing punching point.");
+                if(string.IsNullOrWhiteSpace(combo) || string.IsNullOrWhiteSpace(state) || state.Equals("Not Calculated",StringComparison.OrdinalIgnoreCase) ||
+                   !Number("Ratio",out var ratio) || ratio<0 || !Number("ShrStrMax",out _) || !Number("ShrStrCap",out var capacity) || capacity<=0)
+                {
+                    results.Add(new("Punching",point,"CSI "+state+"   /   incomplete design result","Unavailable"));continue;
+                }
+                results.Add(new("Punching",point,$"{combo} / CSI {state} / ratio {Cell("Ratio")}   /   {Cell("ShrStrMax")} {Unit("ShrStrMax")} ÷ {Cell("ShrStrCap")} {Unit("ShrStrCap")}",
+                    ratio>1 || !state.Equals("OK",StringComparison.OrdinalIgnoreCase)?"Review":"Reported"));
+            }
+        }
+        return results.ToArray();
+    }
+}

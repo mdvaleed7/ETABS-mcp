@@ -1,0 +1,61 @@
+using System.IO;
+using __API__;
+
+namespace __PROJECT__;
+
+public static partial class Review
+{
+    static void ReadDetails(cSapModel m, ModelSummary summary, List<Row> rows)
+    {
+        string workflow = "__TEMPLATE__";
+        string[] combinations=Names(m.RespCombo.GetNameList);
+        int n=0; string[] cases=[]; int[] status=[];
+        Check(m.Analyze.GetCaseStatus(ref n,ref cases,ref status));
+        if(n != cases.Length || n != status.Length || cases.Distinct().Count() != n)
+            throw new InvalidDataException("Case status roster incomplete.");
+        for(int i=0;i<n;i++)
+            rows.Add(new("Cases",cases[i],"CSI status "+status[i],status[i]==4 && summary.IsLocked?"Finished":"Review"));
+        foreach(string name in combinations) rows.Add(new("Combinations",name,"Definitions only"));
+        if(workflow is "modification" or "loads")
+        {
+            foreach(string name in Names(m.FrameObj.GetNameList))
+            {
+                string section="",auto="";
+                int rc=m.FrameObj.GetSection(name,ref section,ref auto);
+                rows.Add(new("Preview",name,rc!=0?"Cannot read section. CSI "+rc:
+                    $"{section} / {workflow} target. No changes applied.",rc!=0?"Unavailable":"Review"));
+            }
+            rows.Add(new("Preview","Write gate","Supply an explicit change set and disposable target. Verify units, locks, duplicates and readback before enabling assignments.","Review"));
+        }
+        if(workflow is "design" or "optimization")
+        {
+            foreach(string id in Names(m.AreaObj.GetNameList))
+            {
+                string prop="";
+                int rc=m.AreaObj.GetProperty(id,ref prop);
+                rows.Add(new("Inputs",id,rc==0?"Area property "+prop:"CSI "+rc,rc==0?"Observed":"Unavailable"));
+            }
+            rows.Add(new("Inputs","Not evaluated",workflow=="design"?
+                "Require verified edition, amendments, project limits and governing actions.":
+                "Require a bounded candidate set, constraints, objective and independently tested evaluator.","Missing"));
+        }
+        if(workflow is "results" or "report" or "dashboard")
+        {
+            if(!summary.IsLocked || !status.Contains(4))
+            {
+                rows.Add(new("Reactions","Withheld","No locked, finished analysis.","Stale risk")); return;
+            }
+            var (fields,data)=new PluginEngine(m).ReadDatabaseTable("Base Reactions");
+            string[] required=["OutputCase","FX","FY","FZ"];
+            if(!required.All(fields.Contains) || data.Count==0)
+                throw new InvalidDataException("Verify Base Reactions schema and display filters.");
+            foreach(var r in data)
+            {
+                bool valid=required.All(k=>!string.IsNullOrWhiteSpace(r[k]));
+                rows.Add(new("Reactions",r["OutputCase"]??"Unknown",valid?
+                    $"Global ({r["FX"]}, {r["FY"]}, {r["FZ"]}) / {summary.PresentUnits} / {r.GetValueOrDefault("StepType")} {r.GetValueOrDefault("StepNumber")}":
+                    "Incomplete force vector.", valid?"Observed":"Unavailable"));
+            }
+        }
+    }
+}

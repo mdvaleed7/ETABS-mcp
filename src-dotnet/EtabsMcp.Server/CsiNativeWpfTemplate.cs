@@ -37,6 +37,9 @@ public class cPlugin : cPluginContract
             if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
                 throw new InvalidOperationException("CSI native WPF plugin requires the owning STA thread.");
             var window = new MainWindow(SapModel, Complete);
+            using var process = System.Diagnostics.Process.GetCurrentProcess();
+            var owner = process.MainWindowHandle;
+            if (owner != IntPtr.Zero) new System.Windows.Interop.WindowInteropHelper(window).Owner = owner;
             window.Show();
         }
         catch (Exception ex)

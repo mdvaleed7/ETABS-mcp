@@ -1,0 +1,63 @@
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text;
+using __API__;
+
+namespace __PROJECT__;
+
+public sealed record Row(string Group, string Key, string Detail, string State = "Observed");
+public sealed record Snapshot(string Host, string Model, string Units, DateTimeOffset Time, Row[] Rows);
+
+public static partial class Review
+{
+    public const string Title = "__TITLE__";
+    internal static void Check(int code,[CallerArgumentExpression(nameof(code))] string? context=null)
+    {
+        if(code!=0) throw new InvalidOperationException($"{context} returned CSI code {code}.");
+    }
+    delegate int Roster(ref int count, ref string[] names);
+    static string[] Names(Roster get)
+    {
+        int n=0; string[] names=[];
+        Check(get(ref n,ref names));
+        if(n==0 && (names==null || names.Length==0 || names is [null])) return [];
+        if(names==null || names.Length!=n || names.Any(string.IsNullOrWhiteSpace) || names.Distinct().Count()!=n)
+            throw new InvalidDataException("Incomplete or duplicate object roster.");
+        return names;
+    }
+    public static Snapshot Read(cSapModel m)
+    {
+        ArgumentNullException.ThrowIfNull(m);
+        var summary=new PluginEngine(m).CollectModelSummary();
+        string identity=m.GetModelFilename(true);
+        var rows=new List<Row>
+        {
+            new("Model","File",summary.ModelFile),
+            new("Model","Inventory",$"{summary.PointCount} joints   /   {summary.FrameCount} frames   /   {summary.AreaCount} areas"),
+            new("Model","Session",$"{summary.PresentUnits}   /   {(summary.IsLocked?"locked":"unlocked")}   /   {summary.LoadCaseCount} cases")
+        };
+        if(new[]{summary.PointCount,summary.FrameCount,summary.AreaCount,summary.LoadCaseCount}.Any(n=>n<0))
+            throw new InvalidDataException("Invalid object counts.");
+        ReadDetails(m,summary,rows);
+        if(m.GetModelFilename(true)!=identity || m.GetPresentUnits().ToString()!=summary.PresentUnits || m.GetModelIsLocked()!=summary.IsLocked)
+            throw new InvalidOperationException("Model, units or lock changed during capture. Refresh.");
+        return new("__PRODUCT__ "+summary.ProgramVersion,summary.ModelFile,summary.PresentUnits,DateTimeOffset.Now,rows.ToArray());
+    }
+}
+
+public static class Report
+{
+    public static string Render(Snapshot s)
+    {
+        static string E(string value)=>WebUtility.HtmlEncode(value);
+        var html=new StringBuilder("<!doctype html><html lang=en><meta charset=utf-8><title>")
+            .Append(E(Review.Title)).Append("</title><style>body{font:15px/1.5 Segoe UI,sans-serif;color:#183249;margin:4%;overflow-wrap:anywhere}h1{margin:0;color:#006758}table{border-collapse:collapse;width:100%}td,th{padding:8px;text-align:left;border-bottom:1px solid #bbcbd1;vertical-align:top}th{background:#183249;color:white}tr{break-inside:avoid}tr:nth-child(even){background:#f0f6f6}@media print{th{color:black}}</style><h1>")
+            .Append(E(Review.Title)).Append("</h1><p>").Append(E(s.Host+" / "+s.Units+" / "+s.Time.ToString("O"))).Append("</p><p>")
+            .Append(E(s.Model)).Append("</p><p>Preliminary read-only capture. Current display scope only. Verify cases, units, design settings and freshness independently.</p><table><thead><tr><th>View<th>Object / case<th>Observation<th>State</tr></thead><tbody>");
+        foreach(var r in s.Rows)
+            html.Append($"<tr><td>{E(r.Group)}</td><td>{E(r.Key)}</td><td>{E(r.Detail)}</td><td>{E(r.State)}</td></tr>");
+        return html.Append("</tbody></table></html>").ToString();
+    }
+}

@@ -406,14 +406,14 @@ public sealed partial class EtabsToolHandlers
     //  4B. NATIVE CSI ETABS PLUGIN AUTHORING & SDK INTROSPECTION (5 tools)
     // =========================================================================
 
-    public string InspectOapiDll(string typeFilter = "cPlugin", string methodFilter = "", string? version = null, string? dllPath = null, int maxTypes = 20, int maxMethodsPerType = 40) =>
-        _pluginBuilder.InspectOapiDll(typeFilter, methodFilter, version, dllPath, maxTypes, maxMethodsPerType);
+    public string InspectOapiDll(string typeFilter = "cPlugin", string methodFilter = "", string? version = null, string? dllPath = null, int maxTypes = 20, int maxMethodsPerType = 40, string? query = null, string library = "product", int offset = 0) =>
+        _pluginBuilder.InspectOapiDll(typeFilter, methodFilter, version, dllPath, maxTypes, maxMethodsPerType, query, library, offset);
 
     public string InspectTableSchema(string tableKey, bool includeSampleRows = true, int sampleRowCount = 5) =>
         _pluginBuilder.InspectTableSchema(tableKey, includeSampleRows, sampleRowCount);
 
-    public string ScaffoldNativePlugin(string pluginName, string outputDir, string description = "", string uiFramework = "NativeWpf", bool includeStandaloneLauncher = true, string? targetVersion = null, bool overwrite = false) =>
-        _pluginBuilder.ScaffoldNativePlugin(pluginName, outputDir, description, uiFramework, includeStandaloneLauncher, targetVersion, overwrite);
+    public string ScaffoldNativePlugin(string pluginName, string outputDir, string description = "", string uiFramework = "NativeWpf", bool includeStandaloneLauncher = true, string? targetVersion = null, bool overwrite = false, string template = "summary") =>
+        _pluginBuilder.ScaffoldNativePlugin(pluginName, outputDir, description, uiFramework, includeStandaloneLauncher, targetVersion, overwrite, template);
 
     public string BuildAndVerifyPlugin(string projectPath, string configuration = "Release", string? apiDllPath = null) =>
         _pluginBuilder.BuildAndVerifyPlugin(projectPath, configuration, apiDllPath);

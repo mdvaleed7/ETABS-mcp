@@ -1,0 +1,121 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
+using System.Xml;
+using Microsoft.Win32;
+using OptiStruct.Desktop.Infrastructure;
+using __API__;
+
+namespace __PROJECT__;
+
+public sealed class MainWindow : Window
+{
+    public MainWindow(cSapModel model, Action<int>? complete) : this(() => Review.Read(model),complete) { }
+
+    internal MainWindow(Func<Snapshot> read, Action<int>? complete)
+    {
+        Title = Review.Title;
+        Width = Math.Min(1150, SystemParameters.WorkArea.Width - 20);
+        Height = Math.Min(760, SystemParameters.WorkArea.Height - 24);
+        MinWidth = Math.Min(760, Width); MinHeight = Math.Min(475, Height);
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var vm = new ReviewModel(read, this);
+        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Review.xaml") ?? throw new FileNotFoundException("Review.xaml");
+        using var xml = XmlReader.Create(stream,new XmlReaderSettings { DtdProcessing=DtdProcessing.Prohibit, XmlResolver=null });
+        Content = XamlReader.Load(xml);
+        DataContext = vm;
+        ContentRendered += (_,_) => { if (!vm.Started) vm.Refresh.Execute(null); };
+        Closed += (_,_) => { vm.Close(); DataContext=null; complete?.Invoke(0); };
+    }
+}
+
+internal sealed class ReviewModel : ObservableObject
+{
+    readonly Window owner;
+    Func<Snapshot>? read;
+    Snapshot? snapshot;
+    bool dark, busy;
+    string search="", group="All", status="Waiting for the host model";
+    public string Title => Review.Title;
+    public string Model => snapshot == null ? "No current snapshot" : Path.GetFileName(snapshot.Model);
+    public string Source => snapshot == null ? "Results unavailable" :
+        $"{snapshot.Host}    /    {snapshot.Units}    /    {snapshot.Time:yyyy-MM-dd HH:mm:ss zzz}";
+    public string Count => $"{View.Cast<Row>().Count():N0} of {snapshot?.Rows.Length ?? 0:N0} rows";
+    public string Status { get => status; private set => SetProperty(ref status,value); }
+    public bool Started { get; private set; }
+    public bool Busy { get=>busy; private set { SetProperty(ref busy,value); RaisePropertyChanged(nameof(Progress)); Export.RaiseCanExecuteChanged(); } }
+    public Visibility Progress => Busy ? Visibility.Visible : Visibility.Collapsed;
+    public string[] Groups { get; private set; } = ["All"];
+    public string? Group { get=>group; set { if (value!=null && SetProperty(ref group,value)) Filter(); } }
+    public string Search { get=>search; set { if(SetProperty(ref search,value)) Filter(); } }
+    public ICollectionView View { get; private set; } = new ListCollectionView(Array.Empty<Row>());
+    public AsyncRelayCommand Refresh { get; }
+    public SyncRelayCommand Theme { get; }
+    public SyncRelayCommand Export { get; }
+
+    public ReviewModel(Func<Snapshot> capture, Window window)
+    {
+        read=capture; owner=window;
+        Export=new(Write,()=>snapshot is not null && !Busy, e => Status="Export failed. "+e.Message);
+        Refresh=new(Load,()=>read!=null, e=>Status="Refresh failed. "+e.Message);
+        Theme=new(()=>{dark=!dark; Palette();});
+        Palette();
+    }
+    public void Close() { read=null; snapshot=null; View=new ListCollectionView(Array.Empty<Row>()); }
+    void Palette()
+    {
+        var keys = new[]{"Paper","Panel","Ink","Muted","Accent","AccentSoft","Line"};
+        string[] colors = dark ? ["#111C2A","#1A2A3B","#F2F6FA","#B9CADB","#66E5C8","#23454D","#415669"]
+                              : ["#F2F5F8","#FFFFFF","#162B41","#486075","#006758","#DCF3EE","#CBD6DF"];
+        Brush[] contrast=[SystemColors.WindowBrush,SystemColors.WindowBrush,SystemColors.WindowTextBrush,SystemColors.WindowTextBrush,SystemColors.WindowTextBrush,SystemColors.WindowBrush,SystemColors.WindowTextBrush];
+        for(int i=0;i<keys.Length;i++) owner.Resources[keys[i]]=SystemParameters.HighContrast?contrast[i]:new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i]));
+    }
+    void Filter()
+    {
+        string q=search.Trim();
+        View.Filter = item => item is Row r && (group=="All" || group==r.Group) &&
+            (q.Length==0 || r.ToString().Contains(q,StringComparison.OrdinalIgnoreCase));
+        RaisePropertyChanged(nameof(Count));
+    }
+    void Bind(Snapshot? value)
+    {
+        snapshot=value;
+        View=new ListCollectionView(value?.Rows ?? Array.Empty<Row>());
+        Groups=["All",.. (value?.Rows??[]).Select(r=>r.Group).Distinct()];
+        if(!Groups.Contains(group)) group="All";
+        foreach(string p in new[]{nameof(Model),nameof(Source),nameof(View),nameof(Groups),nameof(Group)}) RaisePropertyChanged(p);
+        Filter();
+    }
+    async Task Load()
+    {
+        Started=true; Busy=true; Bind(null); Status="Reading a new snapshot from CSI…";
+        try
+        {
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if(read==null) return;
+            var result=read();
+            if(read==null) return;
+            Bind(result);
+            int flags=result.Rows.Count(r=>r.State is "Review" or "Unavailable" or "Missing" or "Stale risk");
+            Status = flags>0 ? $"{flags:N0} item(s) need attention. Review missing values and assumptions." : "Snapshot captured. No design approval is implied.";
+        }
+        catch(Exception e){ Bind(null); Status="Unavailable. "+e.Message; System.Diagnostics.Trace.TraceError(e.ToString()); }
+        finally { Busy=false; }
+    }
+    void Write()
+    {
+        var value=snapshot ?? throw new InvalidOperationException("Refresh before exporting.");
+        var dialog=new SaveFileDialog{ Filter="HTML review|*.html", DefaultExt=".html", AddExtension=true,
+            FileName="__PROJECT__-"+value.Time.ToString("yyyyMMdd-HHmmss")+".html", OverwritePrompt=true };
+        if(dialog.ShowDialog(owner)!=true) return;
+        if(!Path.GetExtension(dialog.FileName).Equals(".html",StringComparison.OrdinalIgnoreCase)) throw new IOException("Choose an .html file.");
+        string path=dialog.FileName, temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try { File.WriteAllText(temp,Report.Render(value)); File.Move(temp,path,true); Status="Exported all snapshot rows to "+Path.GetFileName(path); }
+        finally { if(File.Exists(temp)) File.Delete(temp); }
+    }
+}

@@ -1,0 +1,102 @@
+using System.Text.Json.Nodes;
+using EtabsMcp.Server;
+using Xunit;
+
+namespace EtabsMcp.Tests;
+
+public class PluginSdkTests
+{
+    [Fact]
+    public void UnavailableVersionCannotSilentlyResolveAnotherInstallation()
+    {
+        foreach (var product in new[] { CsiProductSpec.Etabs, CsiProductSpec.Safe })
+        {
+            var sdk = new CsiPluginBuilderTools(new ComEtabsAdapter(product), product);
+            Assert.Null(sdk.ResolveLocalApiDllPath("v99"));
+            Assert.Null(sdk.ResolveLocalApiDllPath("v24.unknown"));
+            Assert.Null(sdk.ResolveLocalApiDllPath(null, "does-not-exist.dll"));
+        }
+    }
+
+    [Theory]
+    [InlineData(8, 0, "error")]
+    [InlineData(0, 1, "error")]
+    [InlineData(0, 0, "empty")]
+    public void DistinguishUnreadableTruncatedAndEmptyTable(int rc, int records, string expected)
+    {
+        var fake = new FakeEtabsAdapter();
+        fake.ComHandlers["DatabaseTables.GetAllFieldsInTable"] = args =>
+        {
+            args[1] = 3; args[2] = 1; args[3] = new[] { "Force" }; args[4] = new[] { "Force" };
+            args[5] = new[] { "Axial" }; args[6] = new[] { "kN" }; args[7] = new[] { false };
+            return 0;
+        };
+        fake.ComHandlers["DatabaseTables.GetTableForDisplayArray"] = args =>
+        {
+            args[3] = 3; args[4] = new[] { "Force" }; args[5] = records; args[6] = Array.Empty<string>();
+            return rc;
+        };
+        var sdk = new CsiPluginBuilderTools(fake, CsiProductSpec.Safe);
+        var data = JsonNode.Parse(sdk.InspectTableSchema("Q"))!["data"]!;
+        Assert.Equal(expected, data["sample_status"]?.ToString());
+        if (expected == "error") Assert.Null(data["total_display_records"]);
+        Assert.Equal("not_requested", JsonNode.Parse(sdk.InspectTableSchema("Q", false))!["data"]!["sample_status"]?.ToString());
+        fake.ComHandlers["DatabaseTables.GetAllFieldsInTable"] = args => { args[2] = 3; return 0; };
+        Assert.Equal("error", JsonNode.Parse(sdk.InspectTableSchema("Q"))!["status"]?.ToString());
+    }
+
+    [Fact]
+    public void ExactOutputAndInstalledContractAreRequiredEvenWhenOldDllExists()
+    {
+        using var adapter = new ComEtabsAdapter(CsiProductSpec.Etabs);
+        var sdk = new CsiPluginBuilderTools(adapter, CsiProductSpec.Etabs);
+        if (sdk.ResolveLocalApiDllPath() is null) return;
+        string root = Path.Combine(Path.GetTempPath(),"SdkEvidence-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string project = Path.Combine(root, "Checked.csproj");
+            var first = sdk.ScaffoldNativePlugin("Checked",root,uiFramework:"Headless",includeStandaloneLauncher:false);
+            Assert.Equal("ok",JsonNode.Parse(first)!["status"]?.ToString());
+            var original = JsonNode.Parse(sdk.BuildAndVerifyPlugin(project))!["data"]!;
+            Assert.True(original["ready_for_csi_tools_menu"]!.GetValue<bool>());
+            File.WriteAllText(project,File.ReadAllText(project).Replace("<AssemblyName>Checked", "<AssemblyName>Changed"));
+            string entry = Path.Combine(root,"cPlugin.cs");
+            File.WriteAllText(entry,"""
+                public interface cPluginContract { }
+                public class cPlugin : cPluginContract
+                {
+                    public int Info(ref int text) => 0;
+                    public void Main(ref string model, ref int callback) { }
+                }
+                """);
+            var fake = JsonNode.Parse(sdk.BuildAndVerifyPlugin(project))!["data"]!;
+            Assert.EndsWith("Changed.dll", fake["plugin_dll_path"]!.ToString());
+            Assert.False(fake["ready_for_csi_tools_menu"]!.GetValue<bool>());
+            File.WriteAllText(entry, "class Bad { public NotAType Unknown; }");
+            string failed = sdk.BuildAndVerifyPlugin(project,"Debug");
+            Assert.Equal("error",JsonNode.Parse(failed)!["status"]?.ToString());
+            Assert.Contains("CS0246",JsonNode.Parse(failed)!["diagnostics"]!.ToJsonString());
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root,true); }
+    }
+
+    [Fact]
+    public void IndexRanksOnlyInstalledMembersAndRetainsByRefAndVersion()
+    {
+        foreach (var product in new[] { CsiProductSpec.Etabs, CsiProductSpec.Safe })
+        {
+            using var adapter = new ComEtabsAdapter(product);
+            var sdk = new CsiPluginBuilderTools(adapter,product);
+            if (sdk.ResolveLocalApiDllPath() is null) continue;
+            var index = sdk.ReadApiIndex();
+            var main = CsiPluginBuilderTools.Search(index,"cPluginContract.Main").First();
+            Assert.Equal("void Main(ref cSapModel SapModel, ref cPluginCallback ISapPlugin)", main.Signature);
+            Assert.All(main.Parameters!,p => Assert.Equal("ref",p.Direction));
+            Assert.Equal(64,index.Sha256.Length);
+            Assert.Equal("JointReact",CsiPluginBuilderTools.Search(index,"retrieve column reactions").First(s=>s.Name == "JointReact").Name);
+            Assert.Contains(CsiPluginBuilderTools.Search(index,"SAFE punching shear").Take(8),s=>s.Name=="GetTableForDisplayArray");
+            Assert.Contains(index.Symbols,s=>s.Name=="GetModelFilename" && s.Signature.Contains("bool IncludePath = true"));
+            Assert.Empty(CsiPluginBuilderTools.Search(index,"XYZZYUNKNOWN"));
+        }
+    }
+}

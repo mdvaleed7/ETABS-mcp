@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CsiProduct Condition="'$(CsiProduct)' == ''">ETABS</CsiProduct>
+    <OutputPath>bin/$(CsiProduct)/$(Configuration)/</OutputPath>
+    <AssemblyName>Lab.$(CsiProduct)</AssemblyName>
+    <DefineConstants>$(DefineConstants);$(CsiProduct)</DefineConstants>
+    <CsiMajor Condition="'$(CsiProduct)' == 'ETABS'">24</CsiMajor>
+    <CsiMajor Condition="'$(CsiProduct)' == 'SAFE'">22</CsiMajor>
+    <CsiDir Condition="'$(CsiDir)' == ''">$(ProgramFiles)\Computers and Structures\$(CsiProduct) $(CsiMajor)</CsiDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(CsiProduct)v1">
+      <HintPath>$(CsiDir)\$(CsiProduct)v1.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
