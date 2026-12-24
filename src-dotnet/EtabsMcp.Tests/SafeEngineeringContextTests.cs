@@ -43,6 +43,29 @@ public sealed class SafeEngineeringContextTests
         Assert.Equal("ok",Wire(f,new{area_ids=new[]{"MAT","VOID"},sample_limit=4,expected_snapshot=d.GetProperty("snapshot").GetString()},McpToolProfile.Results).GetProperty("status").GetString());
         Assert.Empty(f.SelectionCalls);Assert.Equal(0,f.AttachCalls);Assert.All(f.ComCalls,x=>Assert.StartsWith("Get",x.Method));
     }
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void RawSpringOptionNeverCertifiesMode(int raw)
+    {
+        var f=Fixture();
+        f.ComHandlers["PropAreaSpring.GetAreaSpringProp"]=a=>{a[1]=0d;a[2]=0d;a[3]=20000d;a[4]=raw;a[5]=1;a[6]="";return 0;};
+        var d=Wire(f,new{area_ids=new[]{"MAT"},sample_limit=1}).GetProperty("data");
+        Assert.Equal("2-safe22",d.GetProperty("context_version").GetString());
+        var definition=d.GetProperty("soil_spring_definitions").GetProperty("sample")[0];
+        var assigned=d.GetProperty("area_evidence")[0].GetProperty("AssignedSpring");
+        foreach(var s in new[]{definition,assigned})
+        {
+            Assert.Equal(raw,s.GetProperty("NonlinearOption3").GetInt32());
+            Assert.Equal("NOT_CHECKED_RAW_API_FLAG",s.GetProperty("ModeStatus").GetString());
+            Assert.False(s.TryGetProperty("PhysicalMode",out _));
+        }
+        Assert.Equal("NOT_CHECKED",d.GetProperty("engineering_status").GetString());
+        var hash=d.GetProperty("snapshot").GetString();
+        Assert.Equal("ok",Wire(f,new{area_ids=new[]{"MAT"},sample_limit=2,expected_snapshot=hash}).GetProperty("status").GetString());
+        Assert.Empty(f.SelectionCalls);Assert.Equal(0,f.AttachCalls);Assert.All(f.ComCalls,x=>Assert.StartsWith("Get",x.Method));
+    }
     [Fact] public void StaleSpringAndBadCornersFailClosed()
     {
         var f=Fixture();var hash=Wire(f,new{area_ids=new[]{"MAT"}}).GetProperty("data").GetProperty("snapshot").GetString();

@@ -10,7 +10,12 @@ internal sealed class SafeEngineeringContext(IEtabsAdapter adapter)
     private sealed record Identity(string ModelFile,string Version,int MajorVersion,string Mode,string Units,bool Locked);
     private sealed record AnalysisCase(string Name,int Status);
     private sealed record Pattern(string Name,int Type,double SelfWeight);
-    private sealed record Spring(string Name,double U1,double U2,double U3,int NonlinearOption3,int SpringOption,string SoilProfile);
+    private sealed record Spring(string Name,double U1,double U2,double U3,int NonlinearOption3,int SpringOption,string SoilProfile)
+    {
+        // SAFE22 native table and typed readback have disagreed for compression-only springs.
+        // Raw flag values are evidence, not a verified physical mode.
+        public string ModeStatus => "NOT_CHECKED_RAW_API_FLAG";
+    }
     private sealed record Solver(int Type,int Process,int Runs,string StiffCase);
     private sealed record Coordinate(string Name,double X,double Y,double Z);
     private sealed record Slab(string Property,int SlabType,int ShellType,string Material,double Thickness);
@@ -33,7 +38,7 @@ internal sealed class SafeEngineeringContext(IEtabsAdapter adapter)
         object Sample<T>(T[] rows)=>new{count=rows.Length,sample=rows.Take(limit).ToArray(),truncated=rows.Length>limit};
         return new
         {
-            context_version="1-safe22",
+            context_version="2-safe22",
             snapshot=hash,
             snapshot_scope="observed identity, named rosters, case status, solver, first 16 load pattern and soil spring definitions, requested area corners/slab/spring evidence; NOT full model revision",
             captured_utc=DateTimeOffset.UtcNow,
@@ -48,7 +53,7 @@ internal sealed class SafeEngineeringContext(IEtabsAdapter adapter)
             soil_spring_definitions=Sample(a.SoilSprings),soil_definitions_complete=a.SoilSprings.Length==a.Rosters["area_springs"].Length,
             solver=a.Solver,requested_area_ids=targets,area_evidence=a.Areas,
             engineering_status="NOT_CHECKED",
-            next=new[]{"Use exact assigned property and spring evidence, not default soil assumptions.",
+            next=new[]{"Use exact assigned property and spring evidence, not default soil assumptions. ModeStatus NOT_CHECKED_RAW_API_FLAG means the numeric option is not a verified physical mode.",
                 "Confirm intended ULS/SLS combinations, compression-only contact, load footprint/offset/support stiffness and strip reinforcement grade independently.",
                 "Read actual mesh, soil reaction/pressure, settlement, local shear and punching separately; preserve sign and exact case/step.",
                 "Scope hash cannot certify unobserved edits, provided bars, crack width, contact convergence or structural adequacy; no write authority."}
