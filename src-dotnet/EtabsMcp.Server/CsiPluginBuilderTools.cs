@@ -432,6 +432,9 @@ public sealed partial class CsiPluginBuilderTools
             // 6) README.md with exact Tools -> Add/Show Plugins registration instructions
             Write("README.md", BuildPluginReadme(cleanName, desc, ui, detectedDll));
 
+            string toolPrefix = _product.ProductName.Equals("SAFE", StringComparison.OrdinalIgnoreCase) ? "safe" : "etabs";
+            string workspaceDir = Path.GetDirectoryName(rootDir) ?? rootDir;
+
             return Ok(new
             {
                 product = $"CSI {_product.ProductName}",
@@ -449,11 +452,12 @@ public sealed partial class CsiPluginBuilderTools
                 next_steps = new[]
                 {
                     ui == "WpfUi" ? "Use WPF-UI catalog/snippets for standalone views only." : ui == "Headless" ? "Headless: no GUI generated." : "Use MainWindow.cs for styled window-scoped framework controls; do not register global WPF metadata.",
-                    $"Implement engineering logic in {Path.Combine(rootDir, "PluginEngine.cs")} using inspect_oapi_dll and inspect_table_schema for verified CSI signatures.",
-                    $"Run build_and_verify_plugin(project_path=\"{csprojPath}\") to compile and verify CSI cPluginContract and dependency deployment.",
+                    $"Implement engineering logic in {Path.Combine(rootDir, "PluginEngine.cs")} using {toolPrefix}_inspect_oapi_dll and {toolPrefix}_inspect_table_schema for verified CSI signatures.",
+                    $"Review the generated project and files, then restart the MCP server with --plugin-workspace \"{workspaceDir}\" and --trusted-plugin-project \"{csprojPath}\" (default installer entries do not pass these flags).",
+                    $"After restarting with those startup flags, run {toolPrefix}_build_and_verify_plugin(project_path=\"{csprojPath}\") to compile and verify CSI cPluginContract and dependency deployment.",
                     ui == "WpfUi" ? "Do not register this WPF-UI variant in CSI; run the standalone launcher instead." : $"Test the compiled DLL in CSI {_product.ProductName} -> Tools -> Add/Show Plugins on a disposable model; repeat launch and close."
                 }
-            }, $"Scaffolded native CSI {_product.ProductName} .NET 8 {ui} plugin '{cleanName}' at {rootDir}.");
+            }, $"Scaffolded native CSI {_product.ProductName} .NET 8 {ui} plugin '{cleanName}' at {rootDir}. Review the project, then restart the server with --plugin-workspace and --trusted-plugin-project before building.");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
@@ -595,7 +599,7 @@ public sealed partial class CsiPluginBuilderTools
                 no_app_xaml_rule = "Inside CSI host processes, Application.Current may be null. NativeWpf uses only window-scoped resources and framework controls, without global custom WPF metadata or compiled pack URI lookup. Standalone WpfUi uses its scoped dictionaries."
             },
             templates = new[] { "summary", isSafe ? "foundation-results" : "model-audit", "results", "dashboard", "report", "loads", "modification", "design", "optimization" },
-            workspace = "New subdirectory of --plugin-workspace only. Review before restarting with --trusted-plugin-project for that exact project.",
+            workspace = "Start with --plugin-workspace <dir> to scaffold into a new subdirectory (default installers omit it). Review the project, then restart the server with --plugin-workspace <dir> and --trusted-plugin-project <csproj> before calling build_and_verify_plugin.",
             discovery = "inspect_oapi_dll(query,version,library,offset) ranks installed symbols. Use product or common. Match table versions and display scope before reading rows.",
             recommended_plugin_target = "net8.0-windows (x64) with <UseWPF>true</UseWPF>, <EnableDynamicLoading>true</EnableDynamicLoading>, and <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>",
             mandatory_plugin_contract = new
