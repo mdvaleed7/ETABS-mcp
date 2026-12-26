@@ -57,7 +57,9 @@ internal sealed class ReviewModel : ObservableObject
     public string Title => Review.Title;
     public string ScopeBadge => Review.IsPreview
         ? "Preview only: no changes to the model"
-        : "Read-only model check: no changes to the model";
+        : Review.TemplateKey == "summary"
+            ? "Read-only model summary: no changes to the model"
+            : "Read-only model check: no changes to the model";
     public string Model => _snapshot is null ? (_hasError ? "Unavailable" : "—") : Path.GetFileName(_snapshot.Model);
     public string ModelPath => _snapshot?.Model ?? (_hasError ? "Snapshot unavailable after read error" : "No active snapshot");
     public string HostVersion => _snapshot?.Host ?? "—";

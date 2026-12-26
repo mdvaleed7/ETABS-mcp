@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using __API__;
 
@@ -8,6 +9,17 @@ public static partial class Review
     static void ReadDetails(cSapModel m, ModelSummary summary, List<Row> rows)
     {
         string workflow = "__TEMPLATE__";
+        if (workflow == "summary")
+        {
+            rows.Add(new("Model", "CSI Version", "__PRODUCT__ " + summary.ProgramVersion, "Observed"));
+            rows.Add(new("Model", "Present Units", summary.PresentUnits, "Observed"));
+            rows.Add(new("Model", "Model Locked", summary.IsLocked ? "Yes (locked)" : "No (unlocked)", summary.IsLocked ? "Observed" : "Review"));
+            rows.Add(new("Inventory", "Points / Joints", summary.PointCount.ToString("N0", CultureInfo.InvariantCulture), "Observed"));
+            rows.Add(new("Inventory", "Frames", summary.FrameCount.ToString("N0", CultureInfo.InvariantCulture), "Observed"));
+            rows.Add(new("Inventory", "Areas / Slabs", summary.AreaCount.ToString("N0", CultureInfo.InvariantCulture), "Observed"));
+            rows.Add(new("Inventory", "Load Cases", summary.LoadCaseCount.ToString("N0", CultureInfo.InvariantCulture), "Observed"));
+            return;
+        }
         string[] combinations=Names(m.RespCombo.GetNameList);
         int n=0; string[] cases=[]; int[] status=[];
         Check(m.Analyze.GetCaseStatus(ref n,ref cases,ref status));

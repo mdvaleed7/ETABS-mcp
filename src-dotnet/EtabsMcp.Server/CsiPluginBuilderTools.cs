@@ -326,7 +326,7 @@ public sealed partial class CsiPluginBuilderTools
 
             string? title = template switch
             {
-                "summary" => cleanName,
+                "summary" => $"{cleanName} - CSI {_product.ProductName} Model Summary",
                 "model-audit" when ApiNamespace == "ETABSv1" => "ETABS Model Quality Auditor",
                 "foundation-results" when ApiNamespace == "SAFEv1" => "SAFE Foundation Results Viewer",
                 "dashboard" => "Engineering dashboard (read-only preview)",
@@ -384,9 +384,9 @@ public sealed partial class CsiPluginBuilderTools
                 createdFiles.Add(full);
             }
 
-            // 1) Main CSI cPluginContract .csproj (WPF-UI 4.3.0)
+            // 1) Main CSI cPluginContract .csproj
             string project = BuildPluginCsproj(cleanName, desc, ui, detectedDll);
-            if (template != "summary")
+            if (ui == "NativeWpf")
                 project = project.Replace("</Project>", """
   <ItemGroup>
     <Page Remove="Review.xaml" />
@@ -410,7 +410,7 @@ public sealed partial class CsiPluginBuilderTools
                 Write("MainWindow.xaml.cs", BuildWpfUiMainWindowCs(cleanName));
             }
 
-            if (template != "summary")
+            if (ui == "NativeWpf")
             {
                 Write("MainWindow.cs", Kit("Window"));
                 Write("MvvmPrimitives.cs", Kit("Commands"));
@@ -418,7 +418,6 @@ public sealed partial class CsiPluginBuilderTools
                 Write("Review.xaml", Kit("Layout"));
                 Write("Capture.cs", Kit(template switch { "model-audit" => "Audit", "foundation-results" => "Foundation", _ => "General" }));
             }
-            else if (ui == "NativeWpf") Write("MainWindow.cs", BuildNativeWpfWindow(cleanName));
 
             // 5) Optional standalone WPF launcher for rapid debugging against a live running ETABS/SAFE window
             string? launcherCsproj = null;
