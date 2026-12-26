@@ -4,6 +4,11 @@
 
 This SDK improves the existing MCP servers, native `.NET 8` project generator, CSI API reflection and WPF patterns. Use `etabs_*` or `safe_*` tools for the product selected in your requirement. MCP control, a standalone OAPI process and a native CSI plugin have separate lifetimes. A native plugin receives `cSapModel` in `Main`. Avoid an unnecessary second connection.
 
+## Minimum .NET SDK
+
+- **Plugin builds via `build_and_verify_plugin`:** requires **.NET SDK 8.0.300+** (minimum) because `build_and_verify_plugin` uses MSBuild `-getResultOutputFile`, which arrived in the `8.0.3xx` feature band (earlier `8.0.1xx`/`8.0.2xx` SDKs fail early with a clear SDK error).
+- **Building the MCP servers from source:** requires **.NET 10 SDK** (`net10.0`), which also covers compiling `net8.0-windows` plugins and supports `-getResultOutputFile`.
+
 ## From requirement to build
 
 1. Identify CSI product, installed major version, needed read or write behavior, exact outputs, cases, units, sign convention, user acceptance tests and engineering limits.

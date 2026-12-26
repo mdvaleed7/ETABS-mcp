@@ -50,7 +50,7 @@ Uninstall removes only the selected registrations, leaving runtime files and oth
 
 Advanced manual runtimes (not separate setup downloads): [etabs-mcp.exe](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/etabs-mcp.exe) (78 tools), [safe-mcp.exe](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/safe-mcp.exe) (62 tools). The unified OptiStruct project is a distinct source project, not installed by this setup. For compatible local stdio clients use absolute runtime paths and `--stdio`. `--no-auto-attach` disables implicit attachment until explicit connect. See [client setup details](docs/engineering/MCP_CLIENT_AND_COMPACT_RESULTS.md) and [model and plugin safety guide](docs/engineering/MCP_MODEL_SAFETY.md). The default is read-only; writes and plugin builds require explicit scope and review.
 
-**Build:** .NET 10 SDK for the servers/setup; .NET 8 SDK for native plugins. Follow [release procedure](docs/engineering/MCP_RELEASE_GATE.md) for reproducible single setup publishing.
+**Build:** **.NET 10 SDK** for the servers/setup (also covers plugin builds); **.NET SDK 8.0.300+** minimum if running `build_and_verify_plugin` against a standalone .NET 8 SDK (`-getResultOutputFile` requires 8.0.3xx+). Follow [release procedure](docs/engineering/MCP_RELEASE_GATE.md) for reproducible single setup publishing.
 
 The new context tool is separate from the prior categories below.
 
@@ -75,4 +75,4 @@ The new SAFE context tool is separate from the prior categories below.
 
 ## Prerequisites
 - **Windows x64** with **CSI ETABS (v22–v24)** and/or **CSI SAFE (v20–v24)** installed for live COM automation
-- **.NET 10 SDK** to build MCP servers from source; **.NET 8 SDK** remains for vendor-compatible CSI native plugin templates. Published single-file MCP executables are self-contained.
+- **.NET 10 SDK** to build MCP servers from source (also covers compiling `net8.0-windows` native plugins and `-getResultOutputFile`); **.NET SDK 8.0.300+** minimum when invoking `build_and_verify_plugin` with a standalone .NET 8 SDK. Published single-file MCP executables are self-contained.

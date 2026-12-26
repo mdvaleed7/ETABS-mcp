@@ -315,4 +315,66 @@ public class PluginSdkTests : IClassFixture<SyntheticCsiApiFixture>
         queried = true;
         return 1;
     }
+
+    [Fact]
+    public void MinimumDotnetSdkForGetResultOutputFileIsDocumentedInDevGuide()
+    {
+        var sdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Etabs);
+        string guide = sdk.GetPluginDevGuide();
+        Assert.Contains("8.0.300", guide, StringComparison.Ordinal);
+        Assert.Contains("-getResultOutputFile", guide, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("7.0.400", false)]
+    [InlineData("8.0.100", false)]
+    [InlineData("8.0.204", false)]
+    [InlineData("", false)]
+    [InlineData("not-a-version", false)]
+    [InlineData("8.0.300", true)]
+    [InlineData("8.0.422", true)]
+    [InlineData("9.0.100", true)]
+    [InlineData("10.0.405", true)]
+    [InlineData("10.0.100-preview.1", true)]
+    public void TryValidateBuildSdkVersionEnforces80300Minimum(string version, bool expected)
+    {
+        bool ok = CsiPluginBuilderTools.TryValidateBuildSdkVersion(version, out string? error);
+        Assert.Equal(expected, ok);
+        if (!expected)
+        {
+            Assert.NotNull(error);
+            Assert.Contains("8.0.300", error!, StringComparison.Ordinal);
+            Assert.Contains("-getResultOutputFile", error!, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Null(error);
+        }
+    }
+
+    [Fact]
+    public void BuildAndVerifyPluginFailsEarlyWhenSdkVersionIsUnavailableOrTooOld()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"SdkGateOld_{Guid.NewGuid():N}");
+        try
+        {
+            var sdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Etabs);
+            Assert.Equal("ok", JsonNode.Parse(sdk.ScaffoldNativePlugin("OldSdkCheck", root, uiFramework: "Headless", includeStandaloneLauncher: false))!["status"]?.ToString());
+            // Force dotnet --version in this temp project directory to require an unsupported pre-8.0.300 SDK.
+            File.WriteAllText(Path.Combine(root, "global.json"), """{"sdk":{"version":"8.0.100","rollForward":"disable"}}""");
+            string project = Path.Combine(root, "OldSdkCheck.csproj");
+            string result = sdk.BuildAndVerifyPlugin(project, "Release", _syntheticApi.EtabsDllPath);
+            var doc = JsonNode.Parse(result)!;
+            Assert.Equal("error", doc["status"]?.ToString());
+            string err = doc["error"]!.ToString();
+            Assert.Contains("8.0.300", err, StringComparison.Ordinal);
+            Assert.Contains("-getResultOutputFile", err, StringComparison.Ordinal);
+            // Verify dotnet build never ran (no bin directory produced).
+            Assert.False(Directory.Exists(Path.Combine(root, "bin")));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
 }

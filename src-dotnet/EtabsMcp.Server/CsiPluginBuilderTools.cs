@@ -466,6 +466,92 @@ public sealed partial class CsiPluginBuilderTools
     //  4. BUILD & CSI CONTRACT VERIFIER (WORKS EVEN IN CLAUDE DESKTOP!)
     // =========================================================================
 
+    private static readonly string[] InheritedMsBuildEnvVars =
+    {
+        "MSBuildSDKsPath",
+        "MSBUILD_EXE_PATH",
+        "MSBuildExtensionsPath",
+        "DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR",
+        "DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR",
+        "DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER"
+    };
+
+    /// <summary>
+    /// MSBuild -getResultOutputFile arrived in .NET SDK 8.0.300 (8.0.3xx feature band).
+    /// Any .NET SDK >= 8.0.300 (including .NET 9 and .NET 10 SDKs) supports it.
+    /// </summary>
+    public static bool TryValidateBuildSdkVersion(string? rawVersion, out string? error)
+    {
+        string trimmed = (rawVersion ?? "").Trim();
+        var m = Regex.Match(trimmed, @"^(?<maj>\d+)\.(?<min>\d+)\.(?<pat>\d+)");
+        if (!m.Success ||
+            !int.TryParse(m.Groups["maj"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int major) ||
+            !int.TryParse(m.Groups["min"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int minor) ||
+            !int.TryParse(m.Groups["pat"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int patch))
+        {
+            error = $"Could not parse .NET SDK version '{trimmed}'. build_and_verify_plugin uses MSBuild -getResultOutputFile, which requires .NET SDK 8.0.300+ (or .NET 10 SDK).";
+            return false;
+        }
+
+        if (major > 8 || (major == 8 && (minor > 0 || patch >= 300)))
+        {
+            error = null;
+            return true;
+        }
+
+        error = $"Detected .NET SDK '{trimmed}' is too old for MSBuild -getResultOutputFile. Install .NET SDK 8.0.300+ (or .NET 10 SDK, which is also required to build the MCP server) and ensure 'dotnet --version' selects it.";
+        return false;
+    }
+
+    private static bool TryCheckBuildSdk(string workingDirectory, out string? detectedVersion, out string? error)
+    {
+        detectedVersion = null;
+        try
+        {
+            var probe = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = workingDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (string key in InheritedMsBuildEnvVars) probe.Environment.Remove(key);
+            probe.ArgumentList.Add("--version");
+
+            using var proc = Process.Start(probe);
+            if (proc is null)
+            {
+                error = "Failed to run 'dotnet --version'. Install .NET SDK 8.0.300+ (or .NET 10 SDK) for MSBuild -getResultOutputFile.";
+                return false;
+            }
+            var outTask = proc.StandardOutput.ReadToEndAsync();
+            var errTask = proc.StandardError.ReadToEndAsync();
+            if (!proc.WaitForExit(15_000))
+            {
+                try { proc.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                error = "'dotnet --version' timed out. Ensure .NET SDK 8.0.300+ (or .NET 10 SDK) is installed and responsive.";
+                return false;
+            }
+            Task.WaitAll([outTask, errTask], 5_000);
+            string stdout = outTask.Result.Trim();
+            string stderr = errTask.Result.Trim();
+            if (proc.ExitCode != 0)
+            {
+                string detail = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
+                error = $"'dotnet --version' failed (exit {proc.ExitCode}). build_and_verify_plugin uses MSBuild -getResultOutputFile and requires .NET SDK 8.0.300+ (or .NET 10 SDK). {TrimOutput(detail, 300)}";
+                return false;
+            }
+            detectedVersion = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+            return TryValidateBuildSdkVersion(detectedVersion, out error);
+        }
+        catch (Exception ex)
+        {
+            error = $"Could not invoke 'dotnet --version' ({ex.Message}). build_and_verify_plugin uses MSBuild -getResultOutputFile and requires .NET SDK 8.0.300+ (or .NET 10 SDK).";
+            return false;
+        }
+    }
+
     public string BuildAndVerifyPlugin(string projectPath, string configuration = "Release", string? apiDllPath = null, string? targetVersion = null)
     {
         try
@@ -485,15 +571,19 @@ public sealed partial class CsiPluginBuilderTools
                 return Err("The requested major version and installed CSI API do not match.");
 
             if (resolvedDll is null) return Err($"Installed {ApiDllName} missing.");
+            string projectDir = Path.GetDirectoryName(fullCsproj)!;
+            if (!TryCheckBuildSdk(projectDir, out _, out string? sdkError))
+                return Err(sdkError ?? "Installed .NET SDK does not meet the 8.0.300+ minimum for -getResultOutputFile.");
             var clock = Stopwatch.StartNew();
             var psi = new ProcessStartInfo("dotnet")
             {
-                WorkingDirectory = Path.GetDirectoryName(fullCsproj)!,
+                WorkingDirectory = projectDir,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            foreach (string key in InheritedMsBuildEnvVars) psi.Environment.Remove(key);
             psi.ArgumentList.Add("build");
             psi.ArgumentList.Add(fullCsproj);
             psi.ArgumentList.Add("-c");
@@ -529,7 +619,7 @@ public sealed partial class CsiPluginBuilderTools
                 if (proc.ExitCode != 0)
                     return JsonSerializer.Serialize(new { status="error", error=$"dotnet build failed with exit code {proc.ExitCode}.",
                         build_succeeded=false, diagnostics, suggestion=TrimOutput(stdout,3500), elapsed_ms=clock.ElapsedMilliseconds });
-                if (!File.Exists(result)) return Err("Build returned no MSBuild TargetPath evidence.");
+                if (!File.Exists(result)) return Err("Build returned no MSBuild TargetPath evidence. build_and_verify_plugin uses MSBuild -getResultOutputFile, which requires .NET SDK 8.0.300+ (or .NET 10 SDK).");
                 using var doc = JsonDocument.Parse(File.ReadAllText(result));
                 var properties = doc.RootElement.GetProperty("Properties");
                 builtDll = properties.GetProperty("TargetPath").GetString()!;
@@ -601,6 +691,7 @@ public sealed partial class CsiPluginBuilderTools
             templates = new[] { "summary", isSafe ? "foundation-results" : "model-audit", "results", "dashboard", "report", "loads", "modification", "design", "optimization" },
             template_notes = "loads, modification, design, and optimization only list model data (read-only inventory starters; they do not generate loads, modify models, design members, or optimize). results, dashboard, and report are read-only previews.",
             workspace = "Start with --plugin-workspace <dir> to scaffold into a new subdirectory (default installers omit it). Review the project, then restart the server with --plugin-workspace <dir> and --trusted-plugin-project <csproj> before calling build_and_verify_plugin.",
+            minimum_dotnet_sdk = "build_and_verify_plugin uses MSBuild -getResultOutputFile (minimum .NET SDK 8.0.300+; .NET 10 SDK, which is required to build the MCP server itself, also covers it).",
             discovery = "inspect_oapi_dll(query,version,library,offset) ranks installed symbols. Use product or common. Match table versions and display scope before reading rows.",
             recommended_plugin_target = "net8.0-windows (x64) with <UseWPF>true</UseWPF>, <EnableDynamicLoading>true</EnableDynamicLoading>, and <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>",
             mandatory_plugin_contract = new
@@ -1397,6 +1488,7 @@ dotnet build {name}.csproj -c Release
 ```
 
 - Target framework: `net8.0-windows` (`x64`, `EnableDynamicLoading=true`, `CopyLocalLockFileAssemblies=true`)
+- Minimum .NET SDK: `.NET SDK 8.0.300+` (or `.NET 10 SDK`) for MCP `build_and_verify_plugin` (uses MSBuild `-getResultOutputFile`)
 - GUI framework: `{(ui == "WpfUi" ? $"WPF UI ({WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion} — {WpfUiCatalogTools.SourceRepo})" : ui == "NativeWpf" ? "Styled framework-only WPF native candidate" : "Headless")}`
 - Local API DLL detected at scaffold time: `{detectedDll ?? $"(set -p:CsiApiDllPath=...\\{ApiDllName})"}`
 
