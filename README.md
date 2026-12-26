@@ -50,7 +50,9 @@ Uninstall removes only the selected registrations, leaving runtime files and oth
 
 Advanced manual runtimes (not separate setup downloads): [etabs-mcp.exe](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/etabs-mcp.exe) (78 tools), [safe-mcp.exe](https://github.com/mdvaleed7/ETABS-mcp/releases/latest/download/safe-mcp.exe) (62 tools). The unified OptiStruct project is a distinct source project, not installed by this setup. For compatible local stdio clients use absolute runtime paths and `--stdio`. `--no-auto-attach` disables implicit attachment until explicit connect. See [client setup details](docs/engineering/MCP_CLIENT_AND_COMPACT_RESULTS.md) and [model and plugin safety guide](docs/engineering/MCP_MODEL_SAFETY.md). The default is read-only; writes and plugin builds require explicit scope and review.
 
-**Build:** .NET 10 SDK for the servers/setup; .NET 8 SDK for native plugins. Follow [release procedure](docs/engineering/MCP_RELEASE_GATE.md) for reproducible single setup publishing.
+**Build:** **.NET 10 SDK** (e.g. `10.0.405`) is required to build the MCP servers, tests, and setup from source, and also covers compiling `net8.0-windows` native plugins. If running `build_and_verify_plugin` against a separate .NET 8 SDK on `PATH`, the minimum supported version is **.NET SDK 8.0.300+** because the build verifier uses MSBuild `-getResultOutputFile` (introduced in 8.0.3xx; earlier 8.0.1xx/8.0.2xx SDKs do not support it). Follow [release procedure](docs/engineering/MCP_RELEASE_GATE.md) for reproducible single setup publishing.
+
+**Plugin build gate:** Default installer registrations (`OptiStruct-MCP-Setup.exe` / `--install`) are intentionally read-only and do **not** pass `--plugin-workspace` or `--trusted-plugin-project`. To scaffold and build a native plugin through MCP, start a separate server session with `--plugin-workspace "<dir>"`, review every generated file, then **restart** the server with both `--plugin-workspace "<dir>"` and `--trusted-plugin-project "<csproj>"` before calling `etabs_build_and_verify_plugin` or `safe_build_and_verify_plugin`.
 
 The new context tool is separate from the prior categories below.
 
@@ -75,4 +77,5 @@ The new SAFE context tool is separate from the prior categories below.
 
 ## Prerequisites
 - **Windows x64** with **CSI ETABS (v22–v24)** and/or **CSI SAFE (v20–v24)** installed for live COM automation
-- **.NET 10 SDK** to build MCP servers from source; **.NET 8 SDK** remains for vendor-compatible CSI native plugin templates. Published single-file MCP executables are self-contained.
+- **.NET 10 SDK** to build the `net10.0` MCP servers, tests, and setup from source (also covers compiling `net8.0-windows` CSI native plugin templates and MSBuild `-getResultOutputFile`)
+- **Minimum .NET SDK for `build_and_verify_plugin`:** **.NET SDK 8.0.300+** if invoking `dotnet build` with a standalone .NET 8 SDK instead of .NET 10 SDK (`-getResultOutputFile` was added in 8.0.3xx). Published single-file MCP executables are self-contained.

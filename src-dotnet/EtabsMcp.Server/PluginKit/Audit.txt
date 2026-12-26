@@ -22,8 +22,23 @@ public static partial class Review
             string kind=frame?"Frame":"Area", key=kind+" "+id;
             string prop="",auto="",label="",story="";
             int labelRc=frame?f.GetLabelFromName(id,ref label,ref story):a.GetLabelFromName(id,ref label,ref story);
-            int rc=frame?f.GetSection(id,ref prop,ref auto):a.GetProperty(id,ref prop);
             var note=labelRc==0?$"{story} / {label}":"No story label (CSI "+labelRc+")";
+            if(!frame)
+            {
+                bool isOpening=false;
+                int openRc=a.GetOpening(id,ref isOpening);
+                if(openRc!=0)
+                {
+                    rows.Add(new("Assignments",key,$"{note}   /   Opening check failed, CSI {openRc}","Unavailable"));
+                    continue;
+                }
+                if(isOpening)
+                {
+                    rows.Add(new("Assignments",key,$"{note}   /   Opening (no section property expected)",labelRc!=0?"Review":"Observed"));
+                    continue;
+                }
+            }
+            int rc=frame?f.GetSection(id,ref prop,ref auto):a.GetProperty(id,ref prop);
             bool missing=string.IsNullOrWhiteSpace(prop)||prop.Equals("None",StringComparison.OrdinalIgnoreCase)||prop.Equals("Null",StringComparison.OrdinalIgnoreCase);
             rows.Add(new("Assignments",key,rc!=0?$"Section read failed, CSI {rc}":$"{note}   /   {prop}"+(string.IsNullOrWhiteSpace(auto)?"":"   /   auto "+auto),
                 rc!=0?"Unavailable":missing?"Missing":labelRc!=0?"Review":"Observed"));

@@ -17,7 +17,9 @@
 
 ## 2. Prerequisites & Configurable `ETABSv1.dll` Resolution
 
-- **.NET 8 SDK** (Windows x64 required for `OptiStruct.Desktop` and `OptiStruct.CsiPlugin`).
+- **.NET 10 SDK** (e.g. `10.0.405`) to build `OptiStruct.ETABS.sln` (the `net10.0` MCP servers, setup, and test suites; also compiles `net8.0-windows` CSI plugins and supports MSBuild `-getResultOutputFile`).
+- **Minimum .NET SDK for `build_and_verify_plugin`:** **.NET SDK 8.0.300+** if invoking plugin builds against a separate .NET 8 SDK on `PATH` (`-getResultOutputFile` was introduced in 8.0.3xx; earlier 8.0.1xx/8.0.2xx SDKs fail to emit TargetPath output).
+- **MCP plugin build gate:** Default installer registrations omit `--plugin-workspace` and `--trusted-plugin-project` intentionally. To scaffold/build native plugins via MCP, launch a separate server with `--plugin-workspace <dir>`, review the scaffolded files, and **restart** with both `--plugin-workspace <dir>` and `--trusted-plugin-project <csproj>`.
 - **CSI ETABS 22.7 / 23 / 24 (64-bit)** for live plugin loading and live COM automation.
 - **No proprietary CSI DLLs are copied or redistributed.** `OptiStruct.CsiPlugin.csproj` resolves `ETABSv1.dll` in order:
   1. Explicit MSBuild property: `-p:EtabsApiPath="C:\Path\To\ETABSv1.dll"`

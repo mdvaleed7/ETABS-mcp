@@ -18,7 +18,9 @@ public static partial class Review
             int np=0; string[] points=[]; string property="";
             Check(m.AreaObj.GetPoints(area,ref np,ref points));
             if(points==null || np<3 || np!=points.Length) throw new InvalidDataException("Incomplete boundary "+area);
-            int propRc=m.AreaObj.GetProperty(area,ref property);
+            bool isOpening=false;
+            int openRc=m.AreaObj.GetOpening(area,ref isOpening);
+            int propRc=openRc==0 && !isOpening ? m.AreaObj.GetProperty(area,ref property) : 0;
             foreach(var point in points)
             {
                 if(coordinates.ContainsKey(point)) continue;
@@ -27,8 +29,9 @@ public static partial class Review
                 if(!double.IsFinite(x)||!double.IsFinite(y)||!double.IsFinite(z)) throw new InvalidDataException("Invalid coordinates.");
                 coordinates[point]=$"{point} ({x:G8}, {y:G8}, {z:G8})";
             }
-            rows.Add(new("Geometry",area,(propRc==0?property:"Property unavailable")+
-                "   /   global XYZ in display units   /   "+string.Join("   ",points.Select(p=>coordinates[p])),propRc==0?"Observed":"Unavailable"));
+            string propLabel=openRc!=0?$"Opening check failed (CSI {openRc})":isOpening?"Opening (no slab property expected)":propRc==0?property:"Property unavailable";
+            string state=openRc!=0 || (!isOpening && propRc!=0) ? "Unavailable" : "Observed";
+            rows.Add(new("Geometry",area,propLabel+"   /   global XYZ in display units   /   "+string.Join("   ",points.Select(p=>coordinates[p])),state));
         }
         var combos=Names(m.RespCombo.GetNameList);
         if(combos.Length==0) rows.Add(new("Combinations","None","No load combinations returned.","Missing"));

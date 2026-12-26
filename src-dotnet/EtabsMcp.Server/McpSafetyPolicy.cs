@@ -243,7 +243,7 @@ public sealed class McpSafetyPolicy
     private string? AuthorizeScaffold(JsonObject args)
     {
         if (_pluginWorkspace is null || Flag(args, "overwrite"))
-            return "Scaffolding requires a startup-approved workspace and may not overwrite existing content.";
+            return "Scaffolding requires starting the MCP server with --plugin-workspace <dir> (default installers omit it) and may not overwrite existing content.";
         try
         {
             string target = CanonicalLocalPath(StringArg(args, "output_dir"));
@@ -260,7 +260,7 @@ public sealed class McpSafetyPolicy
     {
         if (_pluginWorkspace is null || _trustedProject is null ||
             !string.IsNullOrWhiteSpace(StringArg(args, "api_dll_path")))
-            return "Plugin build is disabled unless the operator approved this exact project and workspace at startup. Use the installed vendor DLL.";
+            return "Plugin build is disabled unless the MCP server is restarted with --plugin-workspace <dir> and --trusted-plugin-project <csproj> after reviewing the project (default installers omit both flags). Use the installed vendor DLL.";
         try
         {
             string target = CanonicalLocalPath(StringArg(args, "project_path"));

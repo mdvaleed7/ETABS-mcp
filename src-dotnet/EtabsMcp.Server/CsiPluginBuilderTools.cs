@@ -329,13 +329,13 @@ public sealed partial class CsiPluginBuilderTools
                 "summary" => cleanName,
                 "model-audit" when ApiNamespace == "ETABSv1" => "ETABS Model Quality Auditor",
                 "foundation-results" when ApiNamespace == "SAFEv1" => "SAFE Foundation Results Viewer",
-                "dashboard" => "Engineering dashboard",
-                "results" => "Analysis results",
-                "report" => "Model report",
-                "loads" => "Load generation preview",
-                "modification" => "Model modification preview",
-                "design" => "Structural design inputs",
-                "optimization" => "Optimization study",
+                "dashboard" => "Engineering dashboard (read-only preview)",
+                "results" => "Analysis results (read-only preview)",
+                "report" => "Model report (read-only preview)",
+                "loads" => "Read-only model inventory starter (loads - generates no loads)",
+                "modification" => "Read-only model inventory starter (modification - writes no changes)",
+                "design" => "Read-only model inventory starter (design - performs no design checks)",
+                "optimization" => "Read-only model inventory starter (optimization - performs no optimization)",
                 _ => null
             };
             if (title == null || (template != "summary" && ui != "NativeWpf"))
@@ -432,11 +432,35 @@ public sealed partial class CsiPluginBuilderTools
             // 6) README.md with exact Tools -> Add/Show Plugins registration instructions
             Write("README.md", BuildPluginReadme(cleanName, desc, ui, detectedDll));
 
+            string toolPrefix = _product.ProductName.Equals("SAFE", StringComparison.OrdinalIgnoreCase) ? "safe" : "etabs";
+            string workspaceDir = Path.GetDirectoryName(rootDir) ?? rootDir;
+            bool isInventoryStub = template is "loads" or "modification" or "design" or "optimization";
+            string templateKind = template switch
+            {
+                "summary" => "model_summary",
+                "model-audit" or "foundation-results" => "product_review",
+                "results" or "dashboard" or "report" => "read_only_results_preview",
+                "loads" or "modification" or "design" or "optimization" => "read_only_inventory_stub",
+                _ => "unknown"
+            };
+            string templateScope = template switch
+            {
+                "loads" => "Read-only model inventory stub: lists cases, combinations, and frame sections only; generates no loads.",
+                "modification" => "Read-only model inventory stub: lists cases, combinations, and frame sections only; writes no model modifications.",
+                "design" => "Read-only model inventory stub: lists cases, combinations, and area properties only; performs no design checks.",
+                "optimization" => "Read-only model inventory stub: lists cases, combinations, and area properties only; performs no optimization.",
+                "model-audit" => "Read-only ETABS model audit: stories, frame/area assignments (distinguishing openings), and object/section stiffness modifiers.",
+                "foundation-results" => "Read-only SAFE foundation review: slab/mat geometry (distinguishing openings), cases, combinations, soil pressures, and punching shear tables.",
+                "results" or "dashboard" or "report" => "Read-only results preview: cases, combinations, and Base Reactions table readout when locked and finished.",
+                _ => "Read-only model summary scaffold."
+            };
+
             return Ok(new
             {
                 product = $"CSI {_product.ProductName}",
-                plugin_name = cleanName, template, read_only_by_default = true,
-                evidence = "Scaffold only. Verify on a dedicated test model. Preview templates do not grant write access or certify a design.",
+                plugin_name = cleanName, template, template_kind = templateKind, template_scope = templateScope,
+                is_read_only_inventory_stub = isInventoryStub, read_only_by_default = true,
+                evidence = "Scaffold only. Verify on a dedicated test model. Preview and inventory-stub templates do not grant write access, generate loads, or certify a design.",
                 ui_framework = ui,
                 gui_library = ui == "WpfUi" ? $"{WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion} ({WpfUiCatalogTools.SourceRepo})" : ui == "NativeWpf" ? "Microsoft WPF framework controls (window-scoped styled native candidate; no Wpf.Ui dependency)" : "None (Headless)",
                 native_host_reload_verified = false,
@@ -446,14 +470,27 @@ public sealed partial class CsiPluginBuilderTools
                 launcher_csproj = launcherCsproj,
                 detected_api_dll = detectedDll,
                 created_files = createdFiles,
+                build_gate = new
+                {
+                    requires_server_restart = true,
+                    included_in_default_installers = false,
+                    required_startup_flags = new[]
+                    {
+                        $"--plugin-workspace \"{workspaceDir}\"",
+                        $"--trusted-plugin-project \"{csprojPath}\""
+                    },
+                    minimum_dotnet_sdk = "8.0.300+ (or .NET 10 SDK) for MSBuild -getResultOutputFile",
+                    explanation = $"Default installers omit --plugin-workspace and --trusted-plugin-project by design. Review every generated file, then restart the MCP server with both flags before calling {toolPrefix}_build_and_verify_plugin."
+                },
                 next_steps = new[]
                 {
                     ui == "WpfUi" ? "Use WPF-UI catalog/snippets for standalone views only." : ui == "Headless" ? "Headless: no GUI generated." : "Use MainWindow.cs for styled window-scoped framework controls; do not register global WPF metadata.",
-                    $"Implement engineering logic in {Path.Combine(rootDir, "PluginEngine.cs")} using inspect_oapi_dll and inspect_table_schema for verified CSI signatures.",
-                    $"Run build_and_verify_plugin(project_path=\"{csprojPath}\") to compile and verify CSI cPluginContract and dependency deployment.",
+                    $"Implement engineering logic in {Path.Combine(rootDir, "PluginEngine.cs")} using {toolPrefix}_inspect_oapi_dll and {toolPrefix}_inspect_table_schema for verified CSI signatures.",
+                    $"Review every generated file and project reference, then restart the MCP server with --plugin-workspace \"{workspaceDir}\" and --trusted-plugin-project \"{csprojPath}\" (default installer entries do not enable plugin builds).",
+                    $"After restarting with those startup flags (and .NET SDK 8.0.300+ or .NET 10 SDK on PATH), run {toolPrefix}_build_and_verify_plugin(project_path=\"{csprojPath}\") to compile and verify CSI cPluginContract and dependency deployment.",
                     ui == "WpfUi" ? "Do not register this WPF-UI variant in CSI; run the standalone launcher instead." : $"Test the compiled DLL in CSI {_product.ProductName} -> Tools -> Add/Show Plugins on a disposable model; repeat launch and close."
                 }
-            }, $"Scaffolded native CSI {_product.ProductName} .NET 8 {ui} plugin '{cleanName}' at {rootDir}.");
+            }, $"Scaffolded native CSI {_product.ProductName} .NET 8 {ui} plugin '{cleanName}' at {rootDir}. Review generated files and restart the MCP server with --plugin-workspace and --trusted-plugin-project before building.");
         }
         catch (Exception ex) { return Err(ex.Message); }
     }
@@ -490,6 +527,13 @@ public sealed partial class CsiPluginBuilderTools
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            // Prevent inherited parent-host MSBuild env vars from mixing SDK versions when invoking dotnet on PATH.
+            foreach (string key in new[]
+            {
+                "MSBuildSDKsPath", "MSBUILD_EXE_PATH", "MSBuildExtensionsPath",
+                "DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR", "DOTNET_MSBUILD_SDK_RESOLVER_SDKS_DIR", "DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER"
+            })
+                psi.Environment.Remove(key);
             psi.ArgumentList.Add("build");
             psi.ArgumentList.Add(fullCsproj);
             psi.ArgumentList.Add("-c");
@@ -525,7 +569,7 @@ public sealed partial class CsiPluginBuilderTools
                 if (proc.ExitCode != 0)
                     return JsonSerializer.Serialize(new { status="error", error=$"dotnet build failed with exit code {proc.ExitCode}.",
                         build_succeeded=false, diagnostics, suggestion=TrimOutput(stdout,3500), elapsed_ms=clock.ElapsedMilliseconds });
-                if (!File.Exists(result)) return Err("Build returned no MSBuild TargetPath evidence.");
+                if (!File.Exists(result)) return Err("Build returned no MSBuild TargetPath evidence. build_and_verify_plugin uses MSBuild -getResultOutputFile, which requires .NET SDK 8.0.300+ (or .NET 10 SDK).");
                 using var doc = JsonDocument.Parse(File.ReadAllText(result));
                 var properties = doc.RootElement.GetProperty("Properties");
                 builtDll = properties.GetProperty("TargetPath").GetString()!;
@@ -595,7 +639,20 @@ public sealed partial class CsiPluginBuilderTools
                 no_app_xaml_rule = "Inside CSI host processes, Application.Current may be null. NativeWpf uses only window-scoped resources and framework controls, without global custom WPF metadata or compiled pack URI lookup. Standalone WpfUi uses its scoped dictionaries."
             },
             templates = new[] { "summary", isSafe ? "foundation-results" : "model-audit", "results", "dashboard", "report", "loads", "modification", "design", "optimization" },
-            workspace = "New subdirectory of --plugin-workspace only. Review before restarting with --trusted-plugin-project for that exact project.",
+            template_categories = new
+            {
+                model_summary = new[] { "summary" },
+                product_review = new[] { isSafe ? "foundation-results" : "model-audit" },
+                read_only_results_preview = new[] { "results", "dashboard", "report" },
+                read_only_inventory_stubs = new[] { "loads", "modification", "design", "optimization" },
+                stub_warning = "loads, modification, design, and optimization are read-only model-inventory starters only (e.g., loads lists frame sections and generates no loads; design/optimization list area properties and run no code checks or optimization)."
+            },
+            workspace = "Default installers register read-only servers without --plugin-workspace or --trusted-plugin-project. Start the server with --plugin-workspace <dir> to scaffold into a new subdirectory, review every generated file, then restart the server with both --plugin-workspace <dir> and --trusted-plugin-project <csproj> before calling build_and_verify_plugin.",
+            minimum_dotnet_sdk = new
+            {
+                plugin_build_via_mcp = ".NET SDK 8.0.300+ (build_and_verify_plugin uses MSBuild -getResultOutputFile, introduced in 8.0.3xx)",
+                mcp_server_source_build = ".NET 10 SDK (required to build the net10.0 MCP servers and also covers net8.0-windows plugin builds and -getResultOutputFile)"
+            },
             discovery = "inspect_oapi_dll(query,version,library,offset) ranks installed symbols. Use product or common. Match table versions and display scope before reading rows.",
             recommended_plugin_target = "net8.0-windows (x64) with <UseWPF>true</UseWPF>, <EnableDynamicLoading>true</EnableDynamicLoading>, and <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>",
             mandatory_plugin_contract = new
@@ -634,9 +691,9 @@ public sealed partial class CsiPluginBuilderTools
                 "1) Call inspect_oapi_dll to verify exact C# signatures on the local installed CSI DLL.",
                 "2) Call inspect_table_schema on the user's open model to verify exact DatabaseTables field keys and units.",
                 "3) For native use styled framework-only WPF. WPF-UI catalog and snippets apply to standalone only.",
-                "4) Call scaffold_native_plugin (defaults to NativeWpf) for a .NET 8 native candidate with optional standalone launcher.",
-                "5) Implement pure engineering calculations in PluginEngine.cs and use MainWindow.cs for native window controls.",
-                "6) Compile and check contract, then verify repeated launch/close in the actual CSI host with a disposable model. Build checks alone are not runtime verification."
+                "4) Start the MCP server with --plugin-workspace <dir> (default installers omit it), then call scaffold_native_plugin (defaults to NativeWpf) for a .NET 8 native candidate with optional standalone launcher.",
+                "5) Implement pure engineering calculations in PluginEngine.cs and use MainWindow.cs for native window controls. Note that loads/modification/design/optimization templates are read-only inventory stubs.",
+                "6) Review every generated file, restart the MCP server with both --plugin-workspace <dir> and --trusted-plugin-project <csproj>, then run build_and_verify_plugin (requires .NET SDK 8.0.300+ or .NET 10 SDK for -getResultOutputFile). Verify repeated launch/close in the actual CSI host with a disposable model."
             }
         }, $"CSI {_product.ProductName} NativeWpf .NET 8 plugin development guide.");
     }
@@ -1392,6 +1449,8 @@ dotnet build {name}.csproj -c Release
 ```
 
 - Target framework: `net8.0-windows` (`x64`, `EnableDynamicLoading=true`, `CopyLocalLockFileAssemblies=true`)
+- Minimum .NET SDK: `.NET SDK 8.0.300+` (or `.NET 10 SDK`) when building via MCP `build_and_verify_plugin` (uses MSBuild `-getResultOutputFile`)
+- MCP build gate: default installers do not pass `--plugin-workspace` or `--trusted-plugin-project`; to build through MCP, review this project and restart the server with both startup flags
 - GUI framework: `{(ui == "WpfUi" ? $"WPF UI ({WpfUiCatalogTools.NuGetPackageId} {WpfUiCatalogTools.NuGetVersion} — {WpfUiCatalogTools.SourceRepo})" : ui == "NativeWpf" ? "Styled framework-only WPF native candidate" : "Headless")}`
 - Local API DLL detected at scaffold time: `{detectedDll ?? $"(set -p:CsiApiDllPath=...\\{ApiDllName})"}`
 

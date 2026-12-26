@@ -37,8 +37,10 @@ Read [`PROJECT_CONTEXT.md`](docs/engineering/PROJECT_CONTEXT.md), [`ENGINEERING_
 - **Model Protection:** Never execute write, unlock, delete, analysis, or save operations against production `.edb`/`.fdb` models without disposable copies and explicit user approval.
 
 ## 5. Mandatory Build & Test Gate
+- **Minimum .NET SDK:** `.NET 10 SDK` (e.g. `10.0.405`) is required to build/test the `net10.0` MCP servers and setup from source (also covers `net8.0-windows` plugin builds). Running `build_and_verify_plugin` against a separate `.NET 8 SDK` requires **`.NET SDK 8.0.300+`** for MSBuild `-getResultOutputFile`.
+- **MCP Plugin Build Gate:** Default installers omit `--plugin-workspace` and `--trusted-plugin-project`; scaffolding requires `--plugin-workspace <dir>`, and building requires reviewing generated files then restarting with both `--plugin-workspace <dir>` and `--trusted-plugin-project <csproj>`.
 ```powershell
-dotnet test src-dotnet/EtabsMcp.sln -c Release --nologo
+dotnet test OptiStruct.ETABS.sln -c Release --nologo
 ```
-- **Honest Reporting:** Distinguish `ETABSv1.dll`/`SAFEv1.dll` metadata verification + mocked xUnit PASS from live COM runtime execution inside an open ETABS/SAFE model.
+- **Honest Reporting:** Distinguish `ETABSv1.dll`/`SAFEv1.dll` metadata verification + offline synthetic-contract/mocked xUnit PASS from live COM runtime execution inside an open ETABS/SAFE model.
 - Default branch: `main`.

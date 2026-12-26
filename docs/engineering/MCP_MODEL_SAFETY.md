@@ -13,9 +13,11 @@ Output case/combination-scoped reads may temporarily change the CSI session's ou
 
 ## Native plugin development
 
+Default installers (`OptiStruct-MCP-Setup.exe`, `etabs-mcp --install`, `safe-mcp --install`) do **not** configure `--plugin-workspace` or `--trusted-plugin-project` so routine AI client sessions stay read-only.
+
 Pass `--plugin-workspace "C:\scratch\mcp-plugin-dev"` at startup to scaffold into a **new** subdirectory of that existing dedicated local workspace; overwriting is denied. The server does not load caller-selected API assemblies. It uses the installed vendor API DLL.
 
-A plugin build can execute project-defined build logic and imports with the server process's permissions. Run only under a non-privileged, dedicated account or disposable build environment with no sensitive access. Review the entire project tree, build imports/parent settings, dependencies and any generated code first. For an exact reviewed project, restart the server explicitly with `--plugin-workspace ... --trusted-plugin-project "C:\scratch\mcp-plugin-dev\Reviewed\Reviewed.csproj"`. Revoke this trust by stopping the server after the build, or whenever project inputs change. The startup path permission is not a build sandbox and cannot verify transitive inputs.
+A plugin build can execute project-defined build logic and imports with the server process's permissions. Run only under a non-privileged, dedicated account or disposable build environment with no sensitive access. Review the entire project tree, build imports/parent settings, dependencies and any generated code first. For an exact reviewed project, **restart** the server explicitly with `--plugin-workspace "C:\scratch\mcp-plugin-dev" --trusted-plugin-project "C:\scratch\mcp-plugin-dev\Reviewed\Reviewed.csproj"` before calling `build_and_verify_plugin` (requires **.NET SDK 8.0.300+** or **.NET 10 SDK** on `PATH` for MSBuild `-getResultOutputFile`). Revoke this trust by stopping the server after the build, or whenever project inputs change. The startup path permission is not a build sandbox and cannot verify transitive inputs.
 
 ## Reproducible release gates
 

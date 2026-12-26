@@ -470,6 +470,9 @@ public static class McpClientInstaller
         Console.WriteLine("                      2) Restart only the clients you configured.");
         Console.WriteLine($"                      3) Ask the AI: \"Check {p.ProductDisplayName} connection status\".");
         Console.WriteLine("Read-only by default. Client registration is not live CSI validation. Approve any model data sharing in your AI client.");
+        Console.WriteLine("Plugin build gate   : Installed entries omit --plugin-workspace and --trusted-plugin-project by design.");
+        Console.WriteLine("                      To scaffold/build plugins via MCP, start a separate server with --plugin-workspace <dir>,");
+        Console.WriteLine("                      review the generated project, then restart with --plugin-workspace <dir> --trusted-plugin-project <csproj>.");
 
         if (!Console.IsInputRedirected && !installAll && string.IsNullOrWhiteSpace(explicitClients))
         {

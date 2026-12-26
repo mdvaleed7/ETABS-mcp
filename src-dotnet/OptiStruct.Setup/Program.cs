@@ -15,6 +15,8 @@ void Help()
     Console.WriteLine("  --verify-isolated-install                      (install/upgrade/uninstall in a new temp folder; never your profile)");
     Console.WriteLine("  --verify-payloads                              (read-only checksum check)");
     Console.WriteLine("Clients: " + string.Join(", ",clientIds));
+    Console.WriteLine("Note: Installed entries are read-only and omit --plugin-workspace and --trusted-plugin-project by design.");
+    Console.WriteLine("      For plugin scaffolding/builds, start etabs-mcp.exe/safe-mcp.exe manually with those startup flags.");
 }
 string[] Select(string raw,string[] allowed,bool all)
 {
@@ -150,7 +152,7 @@ try
         foreach(string msg in result.Messages)Console.WriteLine("  "+msg);
         ok &= result.Success;
     }
-    Console.WriteLine(ok?"Completed. Restart selected AI clients.":"One or more selected products failed; see above. Unchanged products preserved.");
+    Console.WriteLine(ok?"Completed. Restart selected AI clients. Installed entries are read-only (plugin builds require manually starting the server with --plugin-workspace and --trusted-plugin-project).":"One or more selected products failed; see above. Unchanged products preserved.");
     if(args.Length==0){Console.Write("Press Enter to exit.");Console.ReadLine();}
     return ok?0:1;
 }
