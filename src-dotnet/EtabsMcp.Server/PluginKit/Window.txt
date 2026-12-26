@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
 using System.Windows;
@@ -15,109 +14,333 @@ namespace __PROJECT__;
 
 public sealed class MainWindow : Window
 {
-    public MainWindow(cSapModel model, Action<int>? complete) : this(() => Review.Read(model),complete) { }
+    public MainWindow(cSapModel model, Action<int>? complete)
+        : this(() => Review.Read(model), complete) { }
 
     internal MainWindow(Func<Snapshot> read, Action<int>? complete)
     {
         Title = Review.Title;
-        Width = Math.Min(1150, SystemParameters.WorkArea.Width - 20);
-        Height = Math.Min(760, SystemParameters.WorkArea.Height - 24);
-        MinWidth = Math.Min(760, Width); MinHeight = Math.Min(475, Height);
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Width = Math.Min(1160, Math.Max(680, SystemParameters.WorkArea.Width - 24));
+        Height = Math.Min(760, Math.Max(480, SystemParameters.WorkArea.Height - 32));
+        MinWidth = Math.Min(640, Width);
+        MinHeight = Math.Min(440, Height);
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
+
         var vm = new ReviewModel(read, this);
-        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Review.xaml") ?? throw new FileNotFoundException("Review.xaml");
-        using var xml = XmlReader.Create(stream,new XmlReaderSettings { DtdProcessing=DtdProcessing.Prohibit, XmlResolver=null });
+        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Review.xaml")
+            ?? throw new FileNotFoundException("Embedded Review.xaml resource not found.");
+        using var xml = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         Content = XamlReader.Load(xml);
         DataContext = vm;
-        ContentRendered += (_,_) => { if (!vm.Started) vm.Refresh.Execute(null); };
-        Closed += (_,_) => { vm.Close(); DataContext=null; complete?.Invoke(0); };
+
+        ContentRendered += (_, _) => { if (!vm.Started) vm.Refresh.Execute(null); };
+        Closed += (_, _) => { vm.Close(); DataContext = null; complete?.Invoke(0); };
     }
 }
 
 internal sealed class ReviewModel : ObservableObject
 {
-    readonly Window owner;
-    Func<Snapshot>? read;
-    Snapshot? snapshot;
-    bool dark, busy;
-    string search="", group="All", status="Waiting for the host model";
+    readonly Window _owner;
+    Func<Snapshot>? _read;
+    Snapshot? _snapshot;
+    bool _dark;
+    bool _busy;
+    bool _hasError;
+    int _filteredCount;
+    string _search = "";
+    string _group = "All";
+    string _status = "Ready. Waiting to read snapshot from CSI.";
+    string _errorMessage = "";
+
     public string Title => Review.Title;
-    public string Model => snapshot == null ? "No current snapshot" : Path.GetFileName(snapshot.Model);
-    public string Source => snapshot == null ? "Results unavailable" :
-        $"{snapshot.Host}    /    {snapshot.Units}    /    {snapshot.Time:yyyy-MM-dd HH:mm:ss zzz}";
-    public string Count => $"{View.Cast<Row>().Count():N0} of {snapshot?.Rows.Length ?? 0:N0} rows";
-    public string Status { get => status; private set => SetProperty(ref status,value); }
+    public string ScopeBadge => Review.IsPreview
+        ? "Preview only: no changes to the model"
+        : "Read-only model check: no changes to the model";
+    public string Model => _snapshot is null ? (_hasError ? "Unavailable" : "—") : Path.GetFileName(_snapshot.Model);
+    public string ModelPath => _snapshot?.Model ?? (_hasError ? "Snapshot unavailable after read error" : "No active snapshot");
+    public string HostVersion => _snapshot?.Host ?? "—";
+    public string Units => _snapshot?.Units ?? "—";
+    public string SnapshotTime => _snapshot is null ? "—" : _snapshot.Time.ToString("yyyy-MM-dd HH:mm:ss zzz");
+    public string Source => _snapshot is null
+        ? "Results unavailable"
+        : $"{_snapshot.Host}    /    {_snapshot.Units}    /    {_snapshot.Time:yyyy-MM-dd HH:mm:ss zzz}";
+
+    public string Count => $"{_filteredCount:N0} of {_snapshot?.Rows.Length ?? 0:N0} rows";
+    public string Status { get => _status; private set => SetProperty(ref _status, value); }
+    public string ThemeLabel => SystemParameters.HighContrast ? "_Theme: System HC" : (_dark ? "_Theme: Dark" : "_Theme: Light");
     public bool Started { get; private set; }
-    public bool Busy { get=>busy; private set { SetProperty(ref busy,value); RaisePropertyChanged(nameof(Progress)); Export.RaiseCanExecuteChanged(); } }
+    public bool IsNotBusy => !Busy;
+    public bool Busy
+    {
+        get => _busy;
+        private set
+        {
+            if (!SetProperty(ref _busy, value)) return;
+            RaisePropertyChanged(nameof(IsNotBusy));
+            RaisePropertyChanged(nameof(Progress));
+            Refresh.RaiseCanExecuteChanged();
+            Theme.RaiseCanExecuteChanged();
+            Export.RaiseCanExecuteChanged();
+            ClearSearch.RaiseCanExecuteChanged();
+            ClearFilters.RaiseCanExecuteChanged();
+            NotifyStateProperties();
+        }
+    }
+
     public Visibility Progress => Busy ? Visibility.Visible : Visibility.Collapsed;
     public string[] Groups { get; private set; } = ["All"];
-    public string? Group { get=>group; set { if (value!=null && SetProperty(ref group,value)) Filter(); } }
-    public string Search { get=>search; set { if(SetProperty(ref search,value)) Filter(); } }
+    public string? Group
+    {
+        get => _group;
+        set
+        {
+            if (value != null && SetProperty(ref _group, value))
+                Filter();
+        }
+    }
+    public string Search
+    {
+        get => _search;
+        set
+        {
+            if (SetProperty(ref _search, value ?? ""))
+            {
+                Filter();
+                ClearSearch.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool HasStaleRisk => _snapshot is not null &&
+        (!_snapshot.IsLocked || _snapshot.Rows.Any(r => r.State.Equals("Stale risk", StringComparison.OrdinalIgnoreCase)));
+    public Visibility StaleVisibility => !Busy && !_hasError && HasStaleRisk ? Visibility.Visible : Visibility.Collapsed;
+    public string StaleMessage => _snapshot is null
+        ? ""
+        : _snapshot.Rows.Any(r => r.State.Equals("Stale risk", StringComparison.OrdinalIgnoreCase))
+            ? "Stale-result risk: analysis results are withheld or may not match the current model state. Lock and run analysis in CSI, then Refresh."
+            : "Model is unlocked in CSI: geometry and assignments reflect current edits, but any analysis/design outputs may be stale.";
+
+    public Visibility ErrorVisibility => !Busy && _hasError ? Visibility.Visible : Visibility.Collapsed;
+    public string ErrorMessage => _errorMessage;
+
+    public Visibility GridVisibility => !Busy && !_hasError && _snapshot is not null && _filteredCount > 0
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+    public Visibility StateCardVisibility => GridVisibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility ClearFiltersVisibility => !Busy && !_hasError && _snapshot is not null && _snapshot.Rows.Length > 0 && _filteredCount == 0
+        ? Visibility.Visible
+        : Visibility.Collapsed;
+
+    public string StateTitle
+    {
+        get
+        {
+            if (Busy) return "Reading snapshot from CSI…";
+            if (_hasError) return "Could not read CSI model";
+            if (_snapshot is null) return "No snapshot loaded";
+            if (_snapshot.Rows.Length == 0) return "No audit items returned";
+            if (_filteredCount == 0) return "No rows match the current filter";
+            return "";
+        }
+    }
+
+    public string StateDetail
+    {
+        get
+        {
+            if (Busy) return "Querying the active CSI model on the host UI thread. Commands are disabled until capture finishes.";
+            if (_hasError) return "All previous snapshot values were cleared so stale model data is never shown. Resolve the CSI error above, then click Refresh to retry.";
+            if (_snapshot is null) return "Click Refresh to capture a read-only snapshot from the open CSI model.";
+            if (_snapshot.Rows.Length == 0) return "The connected model returned zero rows for this view. Click Refresh after updating the model.";
+            if (_filteredCount == 0) return $"No rows matched Group '{_group}'" + (string.IsNullOrWhiteSpace(_search) ? "." : $" and search \"{_search.Trim()}\".");
+            return "";
+        }
+    }
+
     public ICollectionView View { get; private set; } = new ListCollectionView(Array.Empty<Row>());
     public AsyncRelayCommand Refresh { get; }
     public SyncRelayCommand Theme { get; }
     public SyncRelayCommand Export { get; }
+    public SyncRelayCommand ClearSearch { get; }
+    public SyncRelayCommand ClearFilters { get; }
 
     public ReviewModel(Func<Snapshot> capture, Window window)
     {
-        read=capture; owner=window;
-        Export=new(Write,()=>snapshot is not null && !Busy, e => Status="Export failed. "+e.Message);
-        Refresh=new(Load,()=>read!=null, e=>Status="Refresh failed. "+e.Message);
-        Theme=new(()=>{dark=!dark; Palette();});
+        _read = capture;
+        _owner = window;
+        Refresh = new(Load, () => _read != null && !Busy, e => Status = "Refresh failed. " + e.Message);
+        Theme = new(() =>
+        {
+            _dark = !_dark;
+            Palette();
+            RaisePropertyChanged(nameof(ThemeLabel));
+        }, () => !Busy);
+        Export = new(Write, () => _snapshot is not null && !Busy, e => Status = "Export failed. " + e.Message);
+        ClearSearch = new(() => Search = "", () => !Busy && !string.IsNullOrEmpty(_search));
+        ClearFilters = new(() => { _group = "All"; _search = ""; RaisePropertyChanged(nameof(Group)); RaisePropertyChanged(nameof(Search)); ClearSearch.RaiseCanExecuteChanged(); Filter(); }, () => !Busy);
         Palette();
     }
-    public void Close() { read=null; snapshot=null; View=new ListCollectionView(Array.Empty<Row>()); }
+
+    public void Close()
+    {
+        _read = null;
+        _snapshot = null;
+        _filteredCount = 0;
+        View = new ListCollectionView(Array.Empty<Row>());
+    }
+
     void Palette()
     {
-        var keys = new[]{"Paper","Panel","Ink","Muted","Accent","AccentSoft","Line"};
-        string[] colors = dark ? ["#111C2A","#1A2A3B","#F2F6FA","#B9CADB","#66E5C8","#23454D","#415669"]
-                              : ["#F2F5F8","#FFFFFF","#162B41","#486075","#006758","#DCF3EE","#CBD6DF"];
-        Brush[] contrast=[SystemColors.WindowBrush,SystemColors.WindowBrush,SystemColors.WindowTextBrush,SystemColors.WindowTextBrush,SystemColors.WindowTextBrush,SystemColors.WindowBrush,SystemColors.WindowTextBrush];
-        for(int i=0;i<keys.Length;i++) owner.Resources[keys[i]]=SystemParameters.HighContrast?contrast[i]:new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[i]));
+        bool hc = SystemParameters.HighContrast;
+        void SetBrush(string key, string lightHex, string darkHex, Brush hcBrush)
+        {
+            if (hc)
+            {
+                _owner.Resources[key] = hcBrush;
+                return;
+            }
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_dark ? darkHex : lightHex)!);
+            brush.Freeze();
+            _owner.Resources[key] = brush;
+        }
+
+        SetBrush("Paper",      "#F3F6F9", "#0F1722", SystemColors.WindowBrush);
+        SetBrush("Panel",      "#FFFFFF", "#182332", SystemColors.WindowBrush);
+        SetBrush("PanelAlt",   "#F8FAFC", "#141E2B", SystemColors.WindowBrush);
+        SetBrush("Ink",        "#132234", "#EDF3FA", SystemColors.WindowTextBrush);
+        SetBrush("Muted",      "#4A5D72", "#9FB3C8", SystemColors.WindowTextBrush);
+        SetBrush("Line",       "#CFD9E3", "#2E4054", SystemColors.WindowTextBrush);
+        SetBrush("Accent",      "#0D6B5E", "#4FD1B5", SystemColors.HighlightBrush);
+        SetBrush("AccentHover", "#0A564C", "#6CE0C7", SystemColors.HighlightBrush);
+        SetBrush("AccentText",  "#FFFFFF", "#0A1B1E", SystemColors.HighlightTextBrush);
+        SetBrush("AccentSoft", "#E1F3EF", "#1C3B3E", SystemColors.HighlightBrush);
+        SetBrush("Focus",      "#1D63D6", "#7BB4FF", SystemColors.HighlightBrush);
+
+        // Status pill palettes (text + color; High Contrast always uses system Window/WindowText + visible border)
+        SetBrush("OkBg",       "#E4F6EC", "#163529", SystemColors.WindowBrush);
+        SetBrush("OkFg",       "#145A38", "#7BE3AE", SystemColors.WindowTextBrush);
+        SetBrush("OkBorder",   "#8AD1AE", "#2D6B4F", SystemColors.WindowTextBrush);
+
+        SetBrush("InfoBg",     "#E5F1FC", "#182F47", SystemColors.WindowBrush);
+        SetBrush("InfoFg",     "#134B82", "#86C2FF", SystemColors.WindowTextBrush);
+        SetBrush("InfoBorder", "#8FBCE8", "#2E5B88", SystemColors.WindowTextBrush);
+
+        SetBrush("WarnBg",     "#FFF5DE", "#3E3015", SystemColors.WindowBrush);
+        SetBrush("WarnFg",     "#7A4D00", "#FFD278", SystemColors.WindowTextBrush);
+        SetBrush("WarnBorder", "#E2B659", "#806124", SystemColors.WindowTextBrush);
+
+        SetBrush("ErrBg",      "#FDEAEA", "#421D21", SystemColors.WindowBrush);
+        SetBrush("ErrFg",      "#8E1E24", "#FFA3A8", SystemColors.WindowTextBrush);
+        SetBrush("ErrBorder",  "#E3969B", "#8A3B42", SystemColors.WindowTextBrush);
     }
+
     void Filter()
     {
-        string q=search.Trim();
-        View.Filter = item => item is Row r && (group=="All" || group==r.Group) &&
-            (q.Length==0 || r.ToString().Contains(q,StringComparison.OrdinalIgnoreCase));
+        string q = _search.Trim();
+        View.Filter = item => item is Row r &&
+            (_group == "All" || _group == r.Group) &&
+            (q.Length == 0 ||
+             r.Group.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+             r.Key.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+             r.Detail.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+             r.State.Contains(q, StringComparison.OrdinalIgnoreCase));
+        _filteredCount = View.Cast<Row>().Count();
         RaisePropertyChanged(nameof(Count));
+        NotifyStateProperties();
     }
+
+    void NotifyStateProperties()
+    {
+        foreach (string p in new[]
+        {
+            nameof(HasStaleRisk), nameof(StaleVisibility), nameof(StaleMessage),
+            nameof(ErrorVisibility), nameof(ErrorMessage),
+            nameof(GridVisibility), nameof(StateCardVisibility),
+            nameof(ClearFiltersVisibility), nameof(StateTitle), nameof(StateDetail)
+        }) RaisePropertyChanged(p);
+    }
+
     void Bind(Snapshot? value)
     {
-        snapshot=value;
-        View=new ListCollectionView(value?.Rows ?? Array.Empty<Row>());
-        Groups=["All",.. (value?.Rows??[]).Select(r=>r.Group).Distinct()];
-        if(!Groups.Contains(group)) group="All";
-        foreach(string p in new[]{nameof(Model),nameof(Source),nameof(View),nameof(Groups),nameof(Group)}) RaisePropertyChanged(p);
+        _snapshot = value;
+        View = new ListCollectionView(value?.Rows ?? Array.Empty<Row>());
+        Groups = ["All", .. (value?.Rows ?? []).Select(r => r.Group).Distinct()];
+        if (!Groups.Contains(_group)) _group = "All";
+        foreach (string p in new[]
+        {
+            nameof(Model), nameof(ModelPath), nameof(HostVersion), nameof(Units),
+            nameof(SnapshotTime), nameof(Source), nameof(View), nameof(Groups), nameof(Group)
+        }) RaisePropertyChanged(p);
         Filter();
+        Export.RaiseCanExecuteChanged();
     }
+
     async Task Load()
     {
-        string restoreGroup=group;
-        Started=true; Busy=true; Bind(null); Status="Reading a new snapshot from CSI…";
+        string restoreGroup = _group;
+        Started = true;
+        _hasError = false;
+        _errorMessage = "";
+        Busy = true;
+        Bind(null);
+        Status = "Reading a new snapshot from CSI…";
         try
         {
+            // Paint loading state before invoking CSI synchronously on the owning STA thread (no Task.Run).
             await Dispatcher.Yield(DispatcherPriority.Background);
-            if(read==null) return;
-            var result=read();
-            if(read==null) return;
-            group=restoreGroup;
+            if (_read == null) return;
+            var result = _read();
+            if (_read == null) return;
+            _group = restoreGroup;
             Bind(result);
-            int flags=result.Rows.Count(r=>r.State is "Review" or "Unavailable" or "Missing" or "Stale risk");
-            Status = flags>0 ? $"{flags:N0} item(s) need attention. Review missing values and assumptions." : "Snapshot captured. No design approval is implied.";
+            int flags = result.Rows.Count(r => r.State is "Review" or "Unavailable" or "Missing" or "Stale risk");
+            if (result.Rows.Length == 0)
+                Status = "Snapshot captured: 0 rows returned.";
+            else if (flags > 0)
+                Status = $"{flags:N0} item(s) need attention. Review missing values, stale flags and assumptions.";
+            else
+                Status = "Snapshot captured cleanly. Read-only check; no design approval is implied.";
         }
-        catch(Exception e){ Bind(null); Status="Unavailable. "+e.Message; System.Diagnostics.Trace.TraceError(e.ToString()); }
-        finally { Busy=false; }
+        catch (Exception e)
+        {
+            _hasError = true;
+            _errorMessage = e.Message;
+            Bind(null);
+            Status = "Snapshot failed; previous values cleared. See error banner.";
+            System.Diagnostics.Trace.TraceError(e.ToString());
+        }
+        finally
+        {
+            Busy = false;
+        }
     }
+
     void Write()
     {
-        var value=snapshot ?? throw new InvalidOperationException("Refresh before exporting.");
-        var dialog=new SaveFileDialog{ Filter="HTML review|*.html", DefaultExt=".html", AddExtension=true,
-            FileName="__PROJECT__-"+value.Time.ToString("yyyyMMdd-HHmmss")+".html", OverwritePrompt=true };
-        if(dialog.ShowDialog(owner)!=true) return;
-        if(!Path.GetExtension(dialog.FileName).Equals(".html",StringComparison.OrdinalIgnoreCase)) throw new IOException("Choose an .html file.");
-        string path=dialog.FileName, temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try { File.WriteAllText(temp,Report.Render(value)); File.Move(temp,path,true); Status="Exported all snapshot rows to "+Path.GetFileName(path); }
-        finally { if(File.Exists(temp)) File.Delete(temp); }
+        var value = _snapshot ?? throw new InvalidOperationException("Refresh before exporting.");
+        var dialog = new SaveFileDialog
+        {
+            Filter = "HTML review|*.html",
+            DefaultExt = ".html",
+            AddExtension = true,
+            FileName = "__PROJECT__-" + value.Time.ToString("yyyyMMdd-HHmmss") + ".html",
+            OverwritePrompt = true
+        };
+        if (dialog.ShowDialog(_owner) != true) return;
+        if (!Path.GetExtension(dialog.FileName).Equals(".html", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose an .html file.");
+        string path = dialog.FileName, temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, Report.Render(value));
+            File.Move(temp, path, true);
+            Status = "Exported all snapshot rows to " + Path.GetFileName(path);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
     }
 }

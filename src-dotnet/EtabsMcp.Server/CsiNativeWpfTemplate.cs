@@ -7,6 +7,7 @@ public sealed partial class CsiPluginBuilderTools
 {
     private string BuildNativeWpfEntry(string name, string desc) => $$"""
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using {{ApiNamespace}};
@@ -15,6 +16,28 @@ namespace {{name}};
 
 public class cPlugin : cPluginContract
 {
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    internal static bool TryAttachVerifiedOwner(Window window)
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        IntPtr owner = process.MainWindowHandle;
+        if (owner == IntPtr.Zero || !IsWindow(owner) || !IsWindowVisible(owner))
+            return false;
+        if (GetWindowThreadProcessId(owner, out uint ownerPid) == 0 || ownerPid != (uint)process.Id)
+            return false;
+        new System.Windows.Interop.WindowInteropHelper(window).Owner = owner;
+        window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        return true;
+    }
+
     public int Info(ref string Text)
     {
         Text = "{{EscapeCSharp(name)}} - {{EscapeCSharp(desc)}}";
@@ -37,9 +60,7 @@ public class cPlugin : cPluginContract
             if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
                 throw new InvalidOperationException("CSI native WPF plugin requires the owning STA thread.");
             var window = new MainWindow(SapModel, Complete);
-            using var process = System.Diagnostics.Process.GetCurrentProcess();
-            var owner = process.MainWindowHandle;
-            if (owner != IntPtr.Zero) new System.Windows.Interop.WindowInteropHelper(window).Owner = owner;
+            TryAttachVerifiedOwner(window);
             window.Show();
         }
         catch (Exception ex)
