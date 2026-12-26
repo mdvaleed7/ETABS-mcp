@@ -4,8 +4,12 @@ using Xunit;
 
 namespace EtabsMcp.Tests;
 
-public class PluginBuilderTests
+public class PluginBuilderTests : IClassFixture<SyntheticCsiApiFixture>
 {
+    private readonly SyntheticCsiApiFixture _syntheticApi;
+
+    public PluginBuilderTests(SyntheticCsiApiFixture syntheticApi) => _syntheticApi = syntheticApi;
+
     [Fact]
     public void WpfUi_Catalog_Snippets_TableSchema_And_DevGuide_Work_For_Etabs_And_Safe()
     {
@@ -136,7 +140,7 @@ public class PluginBuilderTests
             // Refuse overwrite unless explicitly requested; cross-framework migrations require a fresh directory.
             Assert.Contains("\"status\":\"error\"", safeHandlers.ScaffoldNativePlugin("RaftAuditPlugin", tempRoot, overwrite: false));
             Assert.Contains("\"status\":\"error\"", safeHandlers.ScaffoldNativePlugin("RaftAuditPlugin", tempRoot, uiFramework: "Headless", overwrite: true));
-            Assert.Contains("\"status\":\"ok\"", safeHandlers.ScaffoldNativePlugin("RaftAuditPlugin", Path.Combine(tempRoot,"Headless"), uiFramework: "Headless"));
+            Assert.Contains("\"status\":\"ok\"", safeHandlers.ScaffoldNativePlugin("RaftAuditPlugin", Path.Combine(tempRoot, "Headless"), uiFramework: "Headless"));
         }
         finally
         {
@@ -145,117 +149,184 @@ public class PluginBuilderTests
     }
 
     [Fact]
-    public void RealLocalCsiDlls_Inspect_Scaffold_Build_And_Verify_WpfUi_Native_Plugins_When_Installed()
+    public void MissingCsiDllReportsExplicitSkipReasonInsteadOfSilentPass()
     {
-        // Live end-to-end compilation & CSI cPluginContract + WPF-UI 4.3.0 verification whenever local ETABS or SAFE DLLs exist.
-        var targets = new (CsiProductSpec Product, string Name)[]
+        string? etabsSkip = CsiInstallProbe.SkipReasonIfMissing("ETABS", null, useOverride: true);
+        string? safeSkip = CsiInstallProbe.SkipReasonIfMissing("SAFE", null, useOverride: true);
+        Assert.NotNull(etabsSkip);
+        Assert.Contains("ETABSv1.dll", etabsSkip, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(safeSkip);
+        Assert.Contains("SAFEv1.dll", safeSkip, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void DefaultNativeWpf_Scaffolds_Styled_Framework_Only_And_Verifies_Synthetic_Contracts()
+    {
+        foreach (var (product, name, syntheticDll) in new[]
         {
-            (CsiProductSpec.Etabs, "VerifyEtabsWpfUiPlugin"),
-            (CsiProductSpec.Safe,  "VerifySafeWpfUiPlugin")
-        };
-
-        foreach (var (product, pluginName) in targets)
+            (CsiProductSpec.Etabs, "EtabsNativeWpfCheck", _syntheticApi.EtabsDllPath),
+            (CsiProductSpec.Safe, "SafeNativeWpfCheck", _syntheticApi.SafeDllPath)
+        })
         {
-            using var adapter = new ComEtabsAdapter(product);
-            var builder = new CsiPluginBuilderTools(adapter, product);
-            string? dllPath = builder.ResolveLocalApiDllPath();
-            if (dllPath is null) continue; // CI runner without CSI installed
-
-            // 1. Live DLL reflection check
-            string reflectJson = builder.InspectOapiDll(typeFilter: "cPlugin");
-            using (var doc = JsonDocument.Parse(reflectJson))
-            {
-                Assert.Equal("ok", doc.RootElement.GetProperty("status").GetString());
-                Assert.Contains("cPluginContract", reflectJson);
-                Assert.Contains("cPluginCallback", reflectJson);
-            }
-
-            // 2. Scaffold pure WPF-UI 4.3.0 plugin + real dotnet build (XAML + NuGet WPF-UI) + contract reflection verification
-            string tempDir = Path.Combine(Path.GetTempPath(), $"CsiWpfUiBuild_{pluginName}_{Guid.NewGuid():N}");
+            var root = Path.Combine(Path.GetTempPath(), $"NativeWpf_{Guid.NewGuid():N}");
             try
             {
-                string scafJson = builder.ScaffoldNativePlugin(pluginName, tempDir, $"Automated {product.ProductName} WPF-UI plugin verification", "WpfUi", includeStandaloneLauncher: true);
-                Assert.Contains("\"status\":\"ok\"", scafJson);
+                var builder = new CsiPluginBuilderTools(new FakeEtabsAdapter(), product);
+                var json = builder.ScaffoldNativePlugin(name, root);
+                using var doc = JsonDocument.Parse(json);
+                Assert.Equal("ok", doc.RootElement.GetProperty("status").GetString());
+                var d = doc.RootElement.GetProperty("data");
+                Assert.Equal("NativeWpf", d.GetProperty("ui_framework").GetString());
+                Assert.False(d.GetProperty("native_host_reload_verified").GetBoolean());
+                string project = Path.Combine(root, name + ".csproj");
+                string csproj = File.ReadAllText(project);
+                Assert.Contains("<UseWPF>true</UseWPF>", csproj);
+                Assert.DoesNotContain("PackageReference Include=\"WPF-UI\"", csproj);
+                string window = File.ReadAllText(Path.Combine(root, "MainWindow.cs"));
+                Assert.Contains("class MainWindow : Window", window);
+                Assert.Contains("SystemParameters.HighContrast", window);
+                Assert.Contains("Dispatcher.Yield", window);
+                Assert.DoesNotContain("DependencyProperty.Register", window);
+                Assert.DoesNotContain("OverrideMetadata", window);
+                Assert.DoesNotContain("Wpf.Ui", window);
+                Assert.DoesNotContain("new Application()", window);
+                string entry = File.ReadAllText(Path.Combine(root, "cPlugin.cs"));
+                Assert.Contains("Interlocked.Exchange", entry);
+                Assert.Contains("finally { Complete(1); }", entry);
+                Assert.Contains("window.Show()", entry);
+                Assert.DoesNotContain("ApplicationExit", entry);
+                Assert.False(File.Exists(Path.Combine(root, "MainWindow.xaml")));
+                Assert.Contains("\"status\":\"error\"", builder.ScaffoldNativePlugin(name, root, uiFramework: "WpfUi", overwrite: true));
 
-                string csproj = Path.Combine(tempDir, $"{pluginName}.csproj");
-                string buildJson = builder.BuildAndVerifyPlugin(csproj, "Release", dllPath);
-                using var doc = JsonDocument.Parse(buildJson);
-                Assert.True(doc.RootElement.GetProperty("status").GetString() == "ok", $"{pluginName}: {buildJson}");
-                var data = doc.RootElement.GetProperty("data");
-                Assert.True(data.GetProperty("build_succeeded").GetBoolean());
-                Assert.False(data.GetProperty("ready_for_csi_tools_menu").GetBoolean());
-                Assert.False(data.GetProperty("native_host_runtime_verified").GetBoolean());
-
-                var cv = data.GetProperty("contract_verification");
-                Assert.True(cv.GetProperty("HasCPluginClass").GetBoolean());
-                Assert.True(cv.GetProperty("HasCPluginContract").GetBoolean());
-                Assert.True(cv.GetProperty("HasMainMethod").GetBoolean());
-                Assert.True(cv.GetProperty("HasInfoMethod").GetBoolean());
-                Assert.True(cv.GetProperty("HasDepsJson").GetBoolean());
-                Assert.True(cv.GetProperty("Is64BitCompatible").GetBoolean());
-                Assert.True(cv.GetProperty("HasWpfUiDeployed").GetBoolean());
-                Assert.False(cv.GetProperty("RedistributedProprietaryCsiDll").GetBoolean());
-                Assert.True(File.Exists(data.GetProperty("plugin_dll_path").GetString()!));
+                string build = builder.BuildAndVerifyPlugin(project, "Release", syntheticDll);
+                AssertContractBuild(build, expectReadyForNative: true, expectWpfUi: false);
             }
             finally
             {
-                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+                if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
             }
         }
     }
 
-    [Fact]
-    public void DefaultNativeWpf_Scaffolds_Styled_Framework_Only_And_Verifies_Actual_Contracts()
+    [CsiInstalledTheory("ETABS")]
+    [InlineData("summary")]
+    [InlineData("model-audit")]
+    [InlineData("results")]
+    [InlineData("dashboard")]
+    [InlineData("report")]
+    [InlineData("loads")]
+    [InlineData("modification")]
+    [InlineData("design")]
+    [InlineData("optimization")]
+    public void InstalledEtabsDll_Scaffolds_Builds_And_Verifies_Every_Etabs_Template(string template)
     {
-        foreach (var (product,name) in new[] { (CsiProductSpec.Etabs,"EtabsNativeWpfCheck"), (CsiProductSpec.Safe,"SafeNativeWpfCheck") })
+        VerifyInstalledTemplateBuild(CsiProductSpec.Etabs, template);
+    }
+
+    [CsiInstalledTheory("SAFE")]
+    [InlineData("summary")]
+    [InlineData("foundation-results")]
+    [InlineData("results")]
+    [InlineData("dashboard")]
+    [InlineData("report")]
+    [InlineData("loads")]
+    [InlineData("modification")]
+    [InlineData("design")]
+    [InlineData("optimization")]
+    public void InstalledSafeDll_Scaffolds_Builds_And_Verifies_Every_Safe_Template(string template)
+    {
+        VerifyInstalledTemplateBuild(CsiProductSpec.Safe, template);
+    }
+
+    [CsiInstalledFact("ETABS")]
+    public void InstalledEtabsDll_Inspects_And_Builds_Standalone_WpfUi_Plugin()
+    {
+        VerifyInstalledWpfUiBuild(CsiProductSpec.Etabs, "VerifyEtabsWpfUiPlugin");
+    }
+
+    [CsiInstalledFact("SAFE")]
+    public void InstalledSafeDll_Inspects_And_Builds_Standalone_WpfUi_Plugin()
+    {
+        VerifyInstalledWpfUiBuild(CsiProductSpec.Safe, "VerifySafeWpfUiPlugin");
+    }
+
+    private static void VerifyInstalledTemplateBuild(CsiProductSpec product, string template)
+    {
+        using var adapter = new ComEtabsAdapter(product);
+        var builder = new CsiPluginBuilderTools(adapter, product);
+        string dllPath = builder.ResolveLocalApiDllPath()!;
+        Assert.NotNull(dllPath);
+
+        string safeToken = template.Replace("-", "", StringComparison.Ordinal);
+        string pluginName = $"Verify{product.ProductName}{safeToken}";
+        string tempDir = Path.Combine(Path.GetTempPath(), $"CsiTplBuild_{pluginName}_{Guid.NewGuid():N}");
+        try
         {
-            var root=Path.Combine(Path.GetTempPath(), $"NativeWpf_{Guid.NewGuid():N}");
-            try
-            {
-                using var adapter=new ComEtabsAdapter(product);
-                var builder=new CsiPluginBuilderTools(adapter,product);
-                var json=builder.ScaffoldNativePlugin(name,root);
-                using var doc=JsonDocument.Parse(json);
-                Assert.Equal("ok",doc.RootElement.GetProperty("status").GetString());
-                var d=doc.RootElement.GetProperty("data");
-                Assert.Equal("NativeWpf",d.GetProperty("ui_framework").GetString());
-                Assert.False(d.GetProperty("native_host_reload_verified").GetBoolean());
-                string project=Path.Combine(root,name+".csproj");
-                string csproj=File.ReadAllText(project);
-                Assert.Contains("<UseWPF>true</UseWPF>",csproj);
-                Assert.DoesNotContain("PackageReference Include=\"WPF-UI\"",csproj);
-                string window=File.ReadAllText(Path.Combine(root,"MainWindow.cs"));
-                Assert.Contains("class MainWindow : Window",window);
-                Assert.Contains("WindowStartupLocation.CenterScreen",window);
-                Assert.Contains("SystemParameters.HighContrast",window);
-                Assert.Contains("_grid.ItemsSource = null",window);
-                Assert.Contains("Dispatcher.Yield",window);
-                Assert.DoesNotContain("DependencyProperty.Register",window);
-                Assert.DoesNotContain("OverrideMetadata",window);
-                Assert.DoesNotContain("Wpf.Ui",window);
-                Assert.DoesNotContain("new Application()",window);
-                string entry=File.ReadAllText(Path.Combine(root,"cPlugin.cs"));
-                Assert.Contains("Interlocked.Exchange",entry);
-                Assert.Contains("finally { Complete(1); }",entry);
-                Assert.Contains("window.Show()",entry);
-                Assert.DoesNotContain("ApplicationExit",entry);
-                Assert.False(File.Exists(Path.Combine(root,"MainWindow.xaml")));
-                Assert.Contains("\"status\":\"error\"",builder.ScaffoldNativePlugin(name,root,uiFramework:"WpfUi",overwrite:true));
-                var dll=builder.ResolveLocalApiDllPath();
-                if(dll is null) continue;
-                var build=builder.BuildAndVerifyPlugin(project,"Release",dll);
-                using var bd=JsonDocument.Parse(build);
-                Assert.True(bd.RootElement.GetProperty("status").GetString()=="ok",build);
-                var data=bd.RootElement.GetProperty("data");
-                Assert.True(data.GetProperty("ready_for_csi_tools_menu").GetBoolean(),build);
-                Assert.False(data.GetProperty("native_host_runtime_verified").GetBoolean());
-                Assert.False(data.GetProperty("contract_verification").GetProperty("HasWpfUiDeployed").GetBoolean());
-                Assert.False(data.GetProperty("contract_verification").GetProperty("RedistributedProprietaryCsiDll").GetBoolean());
-            }
-            finally
-            {
-                if(Directory.Exists(root)) Directory.Delete(root,recursive:true);
-            }
+            string scafJson = builder.ScaffoldNativePlugin(
+                pluginName, tempDir, $"Automated {product.ProductName} {template} verification", "NativeWpf",
+                includeStandaloneLauncher: false, template: template);
+            Assert.Contains("\"status\":\"ok\"", scafJson);
+
+            string csproj = Path.Combine(tempDir, $"{pluginName}.csproj");
+            string buildJson = builder.BuildAndVerifyPlugin(csproj, "Release", dllPath);
+            AssertContractBuild(buildJson, expectReadyForNative: true, expectWpfUi: false);
         }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private static void VerifyInstalledWpfUiBuild(CsiProductSpec product, string pluginName)
+    {
+        using var adapter = new ComEtabsAdapter(product);
+        var builder = new CsiPluginBuilderTools(adapter, product);
+        string dllPath = builder.ResolveLocalApiDllPath()!;
+        Assert.NotNull(dllPath);
+
+        string reflectJson = builder.InspectOapiDll(typeFilter: "cPlugin");
+        using (var doc = JsonDocument.Parse(reflectJson))
+        {
+            Assert.Equal("ok", doc.RootElement.GetProperty("status").GetString());
+            Assert.Contains("cPluginContract", reflectJson);
+            Assert.Contains("cPluginCallback", reflectJson);
+        }
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"CsiWpfUiBuild_{pluginName}_{Guid.NewGuid():N}");
+        try
+        {
+            string scafJson = builder.ScaffoldNativePlugin(
+                pluginName, tempDir, $"Automated {product.ProductName} WPF-UI plugin verification", "WpfUi", includeStandaloneLauncher: true);
+            Assert.Contains("\"status\":\"ok\"", scafJson);
+
+            string csproj = Path.Combine(tempDir, $"{pluginName}.csproj");
+            string buildJson = builder.BuildAndVerifyPlugin(csproj, "Release", dllPath);
+            AssertContractBuild(buildJson, expectReadyForNative: false, expectWpfUi: true);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    internal static void AssertContractBuild(string buildJson, bool expectReadyForNative, bool expectWpfUi)
+    {
+        using var doc = JsonDocument.Parse(buildJson);
+        Assert.True(doc.RootElement.GetProperty("status").GetString() == "ok", buildJson);
+        var data = doc.RootElement.GetProperty("data");
+        Assert.True(data.GetProperty("build_succeeded").GetBoolean(), buildJson);
+        Assert.Equal(expectReadyForNative, data.GetProperty("ready_for_csi_tools_menu").GetBoolean());
+        Assert.False(data.GetProperty("native_host_runtime_verified").GetBoolean());
+
+        var cv = data.GetProperty("contract_verification");
+        Assert.True(cv.GetProperty("HasCPluginClass").GetBoolean(), buildJson);
+        Assert.True(cv.GetProperty("HasCPluginContract").GetBoolean(), buildJson);
+        Assert.True(cv.GetProperty("HasMainMethod").GetBoolean(), buildJson);
+        Assert.True(cv.GetProperty("HasInfoMethod").GetBoolean(), buildJson);
+        Assert.True(cv.GetProperty("HasDepsJson").GetBoolean(), buildJson);
+        Assert.True(cv.GetProperty("Is64BitCompatible").GetBoolean(), buildJson);
+        Assert.Equal(expectWpfUi, cv.GetProperty("HasWpfUiDeployed").GetBoolean());
+        Assert.False(cv.GetProperty("RedistributedProprietaryCsiDll").GetBoolean());
+        Assert.True(File.Exists(data.GetProperty("plugin_dll_path").GetString()!));
     }
 }

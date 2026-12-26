@@ -83,23 +83,45 @@ public class PluginSdkTests : IClassFixture<SyntheticCsiApiFixture>
     }
 
     [Fact]
+    public void SyntheticContract_ExactOutputAndInstalledContractAreRequiredEvenWhenOldDllExists()
+    {
+        var sdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Etabs);
+        VerifyExactOutputAndContractRejection(sdk, _syntheticApi.EtabsDllPath, checkUnavailableVersion: false);
+    }
+
+    [CsiInstalledFact("ETABS")]
     public void ExactOutputAndInstalledContractAreRequiredEvenWhenOldDllExists()
     {
         using var adapter = new ComEtabsAdapter(CsiProductSpec.Etabs);
         var sdk = new CsiPluginBuilderTools(adapter, CsiProductSpec.Etabs);
-        if (sdk.ResolveLocalApiDllPath() is null) return;
-        string root = Path.Combine(Path.GetTempPath(),"SdkEvidence-" + Guid.NewGuid().ToString("N"));
+        string dllPath = sdk.ResolveLocalApiDllPath()!;
+        Assert.NotNull(dllPath);
+        VerifyExactOutputAndContractRejection(sdk, dllPath, checkUnavailableVersion: true);
+    }
+
+    [CsiInstalledFact("ETABS")]
+    public void InstalledEtabsDll_IndexRanksOnlyInstalledMembersAndRetainsByRefAndVersion() =>
+        VerifyInstalledIndex(CsiProductSpec.Etabs);
+
+    [CsiInstalledFact("SAFE")]
+    public void InstalledSafeDll_IndexRanksOnlyInstalledMembersAndRetainsByRefAndVersion() =>
+        VerifyInstalledIndex(CsiProductSpec.Safe);
+
+    private static void VerifyExactOutputAndContractRejection(CsiPluginBuilderTools sdk, string apiDllPath, bool checkUnavailableVersion)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "SdkEvidence-" + Guid.NewGuid().ToString("N"));
         try
         {
             string project = Path.Combine(root, "Checked.csproj");
-            var first = sdk.ScaffoldNativePlugin("Checked",root,uiFramework:"Headless",includeStandaloneLauncher:false);
-            Assert.Equal("ok",JsonNode.Parse(first)!["status"]?.ToString());
-            Assert.Equal("error",JsonNode.Parse(sdk.BuildAndVerifyPlugin(project,targetVersion:"99"))!["status"]?.ToString());
-            var original = JsonNode.Parse(sdk.BuildAndVerifyPlugin(project))!["data"]!;
+            var first = sdk.ScaffoldNativePlugin("Checked", root, uiFramework: "Headless", includeStandaloneLauncher: false);
+            Assert.Equal("ok", JsonNode.Parse(first)!["status"]?.ToString());
+            if (checkUnavailableVersion)
+                Assert.Equal("error", JsonNode.Parse(sdk.BuildAndVerifyPlugin(project, targetVersion: "99"))!["status"]?.ToString());
+            var original = JsonNode.Parse(sdk.BuildAndVerifyPlugin(project, "Release", apiDllPath))!["data"]!;
             Assert.True(original["ready_for_csi_tools_menu"]!.GetValue<bool>());
-            File.WriteAllText(project,File.ReadAllText(project).Replace("<AssemblyName>Checked", "<AssemblyName>Changed"));
-            string entry = Path.Combine(root,"cPlugin.cs");
-            File.WriteAllText(entry,"""
+            File.WriteAllText(project, File.ReadAllText(project).Replace("<AssemblyName>Checked", "<AssemblyName>Changed"));
+            string entry = Path.Combine(root, "cPlugin.cs");
+            File.WriteAllText(entry, """
                 public interface cPluginContract { }
                 public class cPlugin : cPluginContract
                 {
@@ -107,35 +129,31 @@ public class PluginSdkTests : IClassFixture<SyntheticCsiApiFixture>
                     public void Main(ref string model, ref int callback) { }
                 }
                 """);
-            var fake = JsonNode.Parse(sdk.BuildAndVerifyPlugin(project))!["data"]!;
+            var fake = JsonNode.Parse(sdk.BuildAndVerifyPlugin(project, "Release", apiDllPath))!["data"]!;
             Assert.EndsWith("Changed.dll", fake["plugin_dll_path"]!.ToString());
             Assert.False(fake["ready_for_csi_tools_menu"]!.GetValue<bool>());
             File.WriteAllText(entry, "class Bad { public NotAType Unknown; }");
-            string failed = sdk.BuildAndVerifyPlugin(project,"Debug");
-            Assert.Equal("error",JsonNode.Parse(failed)!["status"]?.ToString());
-            Assert.Contains("CS0246",JsonNode.Parse(failed)!["diagnostics"]!.ToJsonString());
+            string failed = sdk.BuildAndVerifyPlugin(project, "Debug", apiDllPath);
+            Assert.Equal("error", JsonNode.Parse(failed)!["status"]?.ToString());
+            Assert.Contains("CS0246", JsonNode.Parse(failed)!["diagnostics"]!.ToJsonString());
         }
-        finally { if (Directory.Exists(root)) Directory.Delete(root,true); }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
-    [Fact]
-    public void IndexRanksOnlyInstalledMembersAndRetainsByRefAndVersion()
+    private static void VerifyInstalledIndex(CsiProductSpec product)
     {
-        foreach (var product in new[] { CsiProductSpec.Etabs, CsiProductSpec.Safe })
-        {
-            using var adapter = new ComEtabsAdapter(product);
-            var sdk = new CsiPluginBuilderTools(adapter,product);
-            if (sdk.ResolveLocalApiDllPath() is null) continue;
-            var index = sdk.ReadApiIndex();
-            var main = CsiPluginBuilderTools.Search(index,"cPluginContract.Main").First();
-            Assert.Equal("void Main(ref cSapModel SapModel, ref cPluginCallback ISapPlugin)", main.Signature);
-            Assert.All(main.Parameters!,p => Assert.Equal("ref",p.Direction));
-            Assert.Equal(64,index.Sha256.Length);
-            Assert.Equal("JointReact",CsiPluginBuilderTools.Search(index,"retrieve column reactions").First(s=>s.Name == "JointReact").Name);
-            Assert.Contains(CsiPluginBuilderTools.Search(index,"SAFE punching shear").Take(8),s=>s.Name=="GetTableForDisplayArray");
-            Assert.Contains(index.Symbols,s=>s.Name=="GetModelFilename" && s.Signature.Contains("bool IncludePath = true"));
-            Assert.Empty(CsiPluginBuilderTools.Search(index,"XYZZYUNKNOWN"));
-        }
+        using var adapter = new ComEtabsAdapter(product);
+        var sdk = new CsiPluginBuilderTools(adapter, product);
+        Assert.NotNull(sdk.ResolveLocalApiDllPath());
+        var index = sdk.ReadApiIndex();
+        var main = CsiPluginBuilderTools.Search(index, "cPluginContract.Main").First();
+        Assert.Equal("void Main(ref cSapModel SapModel, ref cPluginCallback ISapPlugin)", main.Signature);
+        Assert.All(main.Parameters!, p => Assert.Equal("ref", p.Direction));
+        Assert.Equal(64, index.Sha256.Length);
+        Assert.Equal("JointReact", CsiPluginBuilderTools.Search(index, "retrieve column reactions").First(s => s.Name == "JointReact").Name);
+        Assert.Contains(CsiPluginBuilderTools.Search(index, "SAFE punching shear").Take(8), s => s.Name == "GetTableForDisplayArray");
+        Assert.Contains(index.Symbols, s => s.Name == "GetModelFilename" && s.Signature.Contains("bool IncludePath = true"));
+        Assert.Empty(CsiPluginBuilderTools.Search(index, "XYZZYUNKNOWN"));
     }
 
     [Theory]
