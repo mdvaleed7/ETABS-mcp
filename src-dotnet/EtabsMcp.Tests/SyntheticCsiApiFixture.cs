@@ -44,6 +44,15 @@ public sealed class CsiInstalledFactAttribute : FactAttribute
     }
 }
 
+public sealed class WindowsFactAttribute : FactAttribute
+{
+    public WindowsFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows())
+            Skip = "WPF STA harness requires Windows desktop runtime.";
+    }
+}
+
 /// <summary>
 /// Explicitly marks a real CSI vendor-DLL [Theory] as SKIPPED when the installed DLL is absent,
 /// never silently returning early with a green PASS.

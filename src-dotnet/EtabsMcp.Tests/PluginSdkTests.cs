@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using EtabsMcp.Server;
 using Xunit;
@@ -376,5 +377,218 @@ public class PluginSdkTests : IClassFixture<SyntheticCsiApiFixture>
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void SummaryTemplate_ExecutesReadOnlySnapshot_AndStandaloneLauncherCompiles()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"SummaryAndLauncher_{Guid.NewGuid():N}");
+        try
+        {
+            var sdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Etabs);
+            string scaf = sdk.ScaffoldNativePlugin("SummaryCheck", root, uiFramework: "NativeWpf", includeStandaloneLauncher: true, template: "summary");
+            Assert.Equal("ok", JsonNode.Parse(scaf)!["status"]?.ToString());
+
+            string project = Path.Combine(root, "SummaryCheck.csproj");
+            string buildJson = sdk.BuildAndVerifyPlugin(project, "Release", _syntheticApi.EtabsDllPath);
+            var bd = JsonNode.Parse(buildJson)!;
+            Assert.Equal("ok", bd["status"]?.ToString());
+            Assert.True(bd["data"]!["ready_for_csi_tools_menu"]!.GetValue<bool>(), buildJson);
+            string builtDll = bd["data"]!["plugin_dll_path"]!.ToString();
+
+            // Verify standalone launcher compiles against the updated NativeWpf MainWindow
+            string launcherCsproj = Path.Combine(root, "Launcher", "SummaryCheck.Launcher.csproj");
+            Assert.True(File.Exists(launcherCsproj));
+            var (launcherExit, launcherOut) = RunCleanDotnet(
+                $"build \"{launcherCsproj}\" -c Release \"-p:CsiApiDllPath={_syntheticApi.EtabsDllPath}\" --nologo",
+                Path.GetDirectoryName(launcherCsproj)!);
+            Assert.True(launcherExit == 0, $"Standalone launcher build failed (exit {launcherExit}):\n{launcherOut}");
+
+            // Execute compiled summary Review.Read on synthetic CSI data
+            var rows = SyntheticCsiApiFixture.ExecuteCompiledReviewRead(
+                builtDll, _syntheticApi.EtabsDllPath, "SummaryCheck", "ETABSv1",
+                (iface, method, args) => (iface, method) switch
+                {
+                    ("cSapModel", "GetVersion") => Set(args, (0, "24.0.0"), (1, 24.0)),
+                    ("cSapModel", "GetModelFilename") => @"C:\scratch\SummaryTest.mcp-copy.edb",
+                    ("cSapModel", "GetPresentUnits") => 6,
+                    ("cSapModel", "GetModelIsLocked") => true,
+                    ("cPointObj", "Count") => 16,
+                    ("cFrameObj", "Count") => 24,
+                    ("cAreaObj", "Count") => 6,
+                    ("cLoadCases", "Count") => 4,
+                    _ => throw new NotSupportedException($"Unexpected CSI call in summary template: {iface}.{method}")
+                });
+
+            Assert.Contains(rows, r => r.Group == "Inventory" && r.Key == "Points / Joints" && r.Detail == "16" && r.State == "Observed");
+            Assert.Contains(rows, r => r.Group == "Inventory" && r.Key == "Frames" && r.Detail == "24" && r.State == "Observed");
+            Assert.Contains(rows, r => r.Group == "Inventory" && r.Key == "Areas / Slabs" && r.Detail == "6" && r.State == "Observed");
+            Assert.Contains(rows, r => r.Group == "Inventory" && r.Key == "Load Cases" && r.Detail == "4" && r.State == "Observed");
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void NativeWpfTemplates_EnforceOwnerVerificationNoTaskRunNoThirdPartyUiAndPreviewDisclaimer()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"NativeWpfRules_{Guid.NewGuid():N}");
+        try
+        {
+            var etabsSdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Etabs);
+            foreach (string template in new[] { "summary", "model-audit", "results", "dashboard", "report", "loads", "modification", "design", "optimization" })
+            {
+                string dir = Path.Combine(root, template);
+                string scaf = etabsSdk.ScaffoldNativePlugin("GuiRuleCheck", dir, uiFramework: "NativeWpf", includeStandaloneLauncher: false, template: template);
+                Assert.Equal("ok", JsonNode.Parse(scaf)!["status"]?.ToString());
+
+                string cPlugin = File.ReadAllText(Path.Combine(dir, "cPlugin.cs"));
+                Assert.Contains("TryAttachVerifiedOwner", cPlugin);
+                Assert.Contains("IsWindow(", cPlugin);
+                Assert.Contains("IsWindowVisible(", cPlugin);
+                Assert.Contains("GetWindowThreadProcessId(", cPlugin);
+                Assert.Contains("Interlocked.Exchange", cPlugin);
+
+                string window = File.ReadAllText(Path.Combine(dir, "MainWindow.cs"));
+                string review = File.ReadAllText(Path.Combine(dir, "Review.cs"));
+                string capture = File.ReadAllText(Path.Combine(dir, "Capture.cs"));
+                string xaml = File.ReadAllText(Path.Combine(dir, "Review.xaml"));
+                string combined = window + "\n" + review + "\n" + capture + "\n" + xaml;
+
+                Assert.Contains("XamlReader.Load", window);
+                Assert.Contains("Preview only: no changes to the model", window);
+                Assert.DoesNotContain("Task.Run(", combined);
+                Assert.DoesNotContain("DependencyProperty.Register", combined);
+                Assert.DoesNotContain("Application.Current", combined);
+                Assert.DoesNotContain("pack://", combined);
+                Assert.DoesNotContain("Wpf.Ui", combined);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [WindowsFact]
+    public void AllTemplates_LoadOnStaThreadWithFakeData_ZeroXamlOrBindingErrors()
+    {
+        string repoRoot = FindRepoRoot();
+        string repeatCsproj = Path.Combine(repoRoot, "qa", "native-wpf-reload", "Repeat", "Repeat.csproj");
+        Assert.True(File.Exists(repeatCsproj), $"Missing STA WPF harness at '{repeatCsproj}'.");
+
+        string root = Path.Combine(Path.GetTempPath(), $"StaWpfAllTemplates_{Guid.NewGuid():N}");
+        try
+        {
+            var etabsSdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Etabs);
+            var safeSdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Safe);
+
+            var templates = new (CsiPluginBuilderTools Sdk, string ApiDll, string Template, string Name)[]
+            {
+                (etabsSdk, _syntheticApi.EtabsDllPath, "summary",            "StaEtabsSummary"),
+                (etabsSdk, _syntheticApi.EtabsDllPath, "model-audit",        "StaEtabsModelAudit"),
+                (etabsSdk, _syntheticApi.EtabsDllPath, "results",            "StaEtabsResults"),
+                (etabsSdk, _syntheticApi.EtabsDllPath, "dashboard",          "StaEtabsDashboard"),
+                (etabsSdk, _syntheticApi.EtabsDllPath, "report",             "StaEtabsReport"),
+                (etabsSdk, _syntheticApi.EtabsDllPath, "loads",              "StaEtabsLoads"),
+                (etabsSdk, _syntheticApi.EtabsDllPath, "modification",       "StaEtabsModification"),
+                (etabsSdk, _syntheticApi.EtabsDllPath, "design",             "StaEtabsDesign"),
+                (etabsSdk, _syntheticApi.EtabsDllPath, "optimization",       "StaEtabsOptimization"),
+                (safeSdk,  _syntheticApi.SafeDllPath,  "foundation-results", "StaSafeFoundation")
+            };
+
+            var argPairs = new List<string>();
+            foreach (var (sdk, apiDll, template, name) in templates)
+            {
+                string dir = Path.Combine(root, name);
+                string scaf = sdk.ScaffoldNativePlugin(name, dir, uiFramework: "NativeWpf", includeStandaloneLauncher: false, template: template);
+                Assert.Equal("ok", JsonNode.Parse(scaf)!["status"]?.ToString());
+
+                string csproj = Path.Combine(dir, $"{name}.csproj");
+                string build = sdk.BuildAndVerifyPlugin(csproj, "Release", apiDll);
+                var bd = JsonNode.Parse(build)!;
+                Assert.True(bd["status"]?.ToString() == "ok", $"Template '{template}' build failed: {build}");
+                Assert.True(bd["data"]!["ready_for_csi_tools_menu"]!.GetValue<bool>(), $"Template '{template}' failed contract verification: {build}");
+                string dll = bd["data"]!["plugin_dll_path"]!.ToString();
+                argPairs.Add($"\"{dll}\"");
+                argPairs.Add($"\"{apiDll}\"");
+            }
+
+            string repeatOut = Path.Combine(root, "repeat-bin");
+            var (buildRc, buildOut) = RunCleanDotnet(
+                $"build \"{repeatCsproj}\" -c Release -o \"{repeatOut}\" --nologo",
+                Path.GetDirectoryName(repeatCsproj)!);
+            Assert.True(buildRc == 0, $"STA WPF harness build failed (exit {buildRc}):\n{buildOut}");
+
+            string repeatDll = Path.Combine(repeatOut, "Repeat.dll");
+            Assert.True(File.Exists(repeatDll), $"Expected STA WPF harness assembly at '{repeatDll}'.");
+
+            var psi = new ProcessStartInfo("dotnet", $"--roll-forward Major \"{repeatDll}\" {string.Join(" ", argPairs)}")
+            {
+                WorkingDirectory = repeatOut,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (string key in new[] { "DOTNET_ROOT", "DOTNET_ROOT(x86)", "DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP" })
+                psi.Environment.Remove(key);
+            using var proc = Process.Start(psi)!;
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+            bool exited = proc.WaitForExit(180_000);
+            if (!exited)
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { }
+                Assert.Fail("STA WPF harness timed out.");
+            }
+            string output = stdoutTask.GetAwaiter().GetResult() + "\n" + stderrTask.GetAwaiter().GetResult();
+            Assert.True(proc.ExitCode == 0, $"STA WPF harness failed (exit {proc.ExitCode}):\n{output}");
+            Assert.Contains("WPF BINDING TRACE: 0 errors, 0 warnings.", output, StringComparison.Ordinal);
+            foreach (var (_, _, _, name) in templates)
+                Assert.Contains($"{name} cycle 3 PASS", output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "OptiStruct.ETABS.sln")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate OptiStruct.ETABS.sln from test output directory.");
+    }
+
+    private static (int ExitCode, string Output) RunCleanDotnet(string args, string workingDir)
+    {
+        var psi = new ProcessStartInfo("dotnet", args)
+        {
+            WorkingDirectory = workingDir,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (string key in new[]
+        {
+            "MSBuildSDKsPath", "MSBUILD_EXE_PATH", "MSBuildExtensionsPath",
+            "MSBuildExtensionsPath32", "DOTNET_MSBUILD_SDK_RESOLVER_CLI_DIR",
+            "DOTNET_MSBUILD_SDK_RESOLVER_SDKS_VER"
+        }) psi.Environment.Remove(key);
+
+        using var proc = Process.Start(psi)!;
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+        proc.WaitForExit(180_000);
+        return (proc.ExitCode, stdoutTask.GetAwaiter().GetResult() + "\n" + stderrTask.GetAwaiter().GetResult());
     }
 }
