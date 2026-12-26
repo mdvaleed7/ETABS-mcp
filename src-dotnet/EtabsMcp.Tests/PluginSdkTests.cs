@@ -4,8 +4,11 @@ using Xunit;
 
 namespace EtabsMcp.Tests;
 
-public class PluginSdkTests
+public class PluginSdkTests : IClassFixture<SyntheticCsiApiFixture>
 {
+    private readonly SyntheticCsiApiFixture _syntheticApi;
+
+    public PluginSdkTests(SyntheticCsiApiFixture syntheticApi) => _syntheticApi = syntheticApi;
     [Theory]
     [InlineData("etabs")]
     [InlineData("safe")]
@@ -177,5 +180,121 @@ public class PluginSdkTests
         {
             if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void ModelAuditReportsAreaOpeningAsOpeningAndKeepsCountChecks()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"ModelAuditOpenings_{Guid.NewGuid():N}");
+        try
+        {
+            var sdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Etabs);
+            string scaf = sdk.ScaffoldNativePlugin("AuditOpeningCheck", root, includeStandaloneLauncher: false, template: "model-audit");
+            Assert.Equal("ok", JsonNode.Parse(scaf)!["status"]?.ToString());
+
+            string project = Path.Combine(root, "AuditOpeningCheck.csproj");
+            string buildJson = sdk.BuildAndVerifyPlugin(project, "Release", _syntheticApi.EtabsDllPath);
+            var bd = JsonNode.Parse(buildJson)!;
+            Assert.Equal("ok", bd["status"]?.ToString());
+            Assert.True(bd["data"]!["ready_for_csi_tools_menu"]!.GetValue<bool>(), buildJson);
+            string builtDll = bd["data"]!["plugin_dll_path"]!.ToString();
+
+            bool openingModifiersQueried = false;
+            var rows = SyntheticCsiApiFixture.ExecuteCompiledReviewRead(
+                builtDll, _syntheticApi.EtabsDllPath, "AuditOpeningCheck", "ETABSv1",
+                (iface, method, args) => (iface, method) switch
+                {
+                    ("cSapModel", "GetVersion") => Set(args, (0, "24.0.0"), (1, 24.0)),
+                    ("cSapModel", "GetModelFilename") => @"C:\scratch\SlabOpening.mcp-copy.edb",
+                    ("cSapModel", "GetPresentUnits") => 6,
+                    ("cSapModel", "GetModelIsLocked") => false,
+                    ("cPointObj", "Count") => 8,
+                    ("cFrameObj", "Count") => 1,
+                    ("cAreaObj", "Count") => 4,
+                    ("cLoadCases", "Count") => 1,
+                    ("cStory", "GetNameList") => Set(args, (0, 1), (1, new[] { "Story1" })),
+                    ("cFrameObj", "GetNameList") => Set(args, (0, 1), (1, new[] { "F1" })),
+                    ("cFrameObj", "GetLabelFromName") => Set(args, (1, "B1"), (2, "Story1")),
+                    ("cFrameObj", "GetSection") => Set(args, (1, "B300x500"), (2, "")),
+                    ("cFrameObj", "GetModifiers") => Set(args, (1, new double[] { 1, 1, 1, 1, 0.35, 0.35, 1, 1 })),
+                    ("cPropFrame", "GetModifiers") => Set(args, (1, new double[] { 1, 1, 1, 1, 1, 1, 1, 1 })),
+                    ("cAreaObj", "GetNameList") => Set(args, (0, 4), (1, new[] { "A1", "A2", "A3", "A4" })),
+                    ("cAreaObj", "GetLabelFromName") => Set(args, (1, "F" + args[0]), (2, "Story1")),
+                    ("cAreaObj", "GetOpening") => (string)args[0]! switch
+                    {
+                        "A1" => Set(args, (1, false)),
+                        "A2" => Set(args, (1, true)),
+                        "A3" => Set(args, (1, false)),
+                        "A4" => 1,
+                        _ => 1
+                    },
+                    ("cAreaObj", "GetProperty") => (string)args[0]! switch
+                    {
+                        "A1" => Set(args, (1, "S150")),
+                        "A2" => Set(args, (1, "None")),
+                        "A3" => Set(args, (1, "None")),
+                        _ => 1
+                    },
+                    ("cAreaObj", "GetModifiers") => (string)args[0]! switch
+                    {
+                        "A2" => MarkQueried(ref openingModifiersQueried),
+                        _ => Set(args, (1, new double[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }))
+                    },
+                    ("cPropArea", "GetModifiers") => Set(args, (1, new double[] { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 })),
+                    _ => throw new NotSupportedException($"Unexpected CSI call: {iface}.{method}")
+                });
+
+            var openingRow = Assert.Single(rows, r => r.Group == "Assignments" && r.Key == "Area A2");
+            Assert.Equal("Opening", openingRow.State);
+            Assert.DoesNotContain("Missing", openingRow.State, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("Opening", openingRow.Detail, StringComparison.OrdinalIgnoreCase);
+            Assert.False(openingModifiersQueried);
+            Assert.DoesNotContain(rows, r => r.Group == "Modifiers" && r.Key == "Area A2");
+
+            var slabRow = Assert.Single(rows, r => r.Group == "Assignments" && r.Key == "Area A1");
+            Assert.Equal("Observed", slabRow.State);
+            Assert.Contains("S150", slabRow.Detail);
+
+            var missingRow = Assert.Single(rows, r => r.Group == "Assignments" && r.Key == "Area A3");
+            Assert.Equal("Missing", missingRow.State);
+
+            var errRow = Assert.Single(rows, r => r.Group == "Assignments" && r.Key == "Area A4");
+            Assert.Equal("Unavailable", errRow.State);
+
+            // Count checks remain enforced (AreaObj.Count != AreaObj.GetNameList.Length must throw)
+            Assert.Throws<InvalidDataException>(() => SyntheticCsiApiFixture.ExecuteCompiledReviewRead(
+                builtDll, _syntheticApi.EtabsDllPath, "AuditOpeningCheck", "ETABSv1",
+                (iface, method, args) => (iface, method) switch
+                {
+                    ("cSapModel", "GetVersion") => Set(args, (0, "24.0.0"), (1, 24.0)),
+                    ("cSapModel", "GetModelFilename") => @"C:\scratch\Mismatch.mcp-copy.edb",
+                    ("cSapModel", "GetPresentUnits") => 6,
+                    ("cSapModel", "GetModelIsLocked") => false,
+                    ("cPointObj", "Count") => 4,
+                    ("cFrameObj", "Count") => 0,
+                    ("cAreaObj", "Count") => 2, // disagrees with 1 area returned below
+                    ("cLoadCases", "Count") => 0,
+                    ("cStory", "GetNameList") => Set(args, (0, 1), (1, new[] { "Story1" })),
+                    ("cFrameObj", "GetNameList") => Set(args, (0, 0), (1, Array.Empty<string>())),
+                    ("cAreaObj", "GetNameList") => Set(args, (0, 1), (1, new[] { "A1" })),
+                    _ => throw new NotSupportedException($"Unexpected CSI call: {iface}.{method}")
+                }));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static int Set(object?[] args, params (int Index, object? Value)[] values)
+    {
+        foreach (var (index, value) in values) args[index] = value;
+        return 0;
+    }
+
+    private static int MarkQueried(ref bool queried)
+    {
+        queried = true;
+        return 1;
     }
 }
