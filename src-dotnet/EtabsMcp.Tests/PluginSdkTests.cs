@@ -446,6 +446,8 @@ public class PluginSdkTests : IClassFixture<SyntheticCsiApiFixture>
 
                 string cPlugin = File.ReadAllText(Path.Combine(dir, "cPlugin.cs"));
                 Assert.Contains("TryAttachVerifiedOwner", cPlugin);
+                Assert.Contains("TryEnableModelessKeyboardInterop", cPlugin);
+                Assert.Contains("EnableModelessKeyboardInterop", cPlugin);
                 Assert.Contains("IsWindow(", cPlugin);
                 Assert.Contains("IsWindowVisible(", cPlugin);
                 Assert.Contains("GetWindowThreadProcessId(", cPlugin);

@@ -90,6 +90,9 @@ static class Program
         Action<int> done=code=>{calls++;last=code;};
         var ctor=windowType.GetConstructor(BindingFlags.Instance|BindingFlags.NonPublic,null,new[]{ftype, typeof(Action<int>)},null)!;
         var w=(Window)ctor.Invoke(new object[]{getter,done});
+        var pluginType=a.GetType(name+".cPlugin",false);
+        var enableKbd=pluginType?.GetMethod("TryEnableModelessKeyboardInterop",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public);
+        if(enableKbd is not null) Assert((bool)enableKbd.Invoke(null,new object[]{w})!,"TryEnableModelessKeyboardInterop returned false on Windows desktop host.");
         w.WindowStartupLocation=WindowStartupLocation.Manual;
         w.Left=SystemParameters.VirtualScreenLeft-1700; w.Top=0; w.Width=1120; w.Height=720;
         w.ShowInTaskbar=false; w.ShowActivated=false;

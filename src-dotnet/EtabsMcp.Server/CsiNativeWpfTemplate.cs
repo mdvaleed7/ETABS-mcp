@@ -38,6 +38,31 @@ public class cPlugin : cPluginContract
         return true;
     }
 
+    internal static bool TryEnableModelessKeyboardInterop(Window window)
+    {
+        try
+        {
+            var asm = Array.Find(AppDomain.CurrentDomain.GetAssemblies(),
+                a => string.Equals(a.GetName().Name, "WindowsFormsIntegration", StringComparison.OrdinalIgnoreCase))
+                ?? System.Reflection.Assembly.Load("WindowsFormsIntegration");
+            var elementHost = asm?.GetType("System.Windows.Forms.Integration.ElementHost", throwOnError: false);
+            var enable = elementHost?.GetMethod(
+                "EnableModelessKeyboardInterop",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static,
+                binder: null,
+                types: new[] { typeof(Window) },
+                modifiers: null);
+            if (enable is null) return false;
+            enable.Invoke(null, new object[] { window });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("Modeless keyboard interop setup skipped: {0}", ex.Message);
+            return false;
+        }
+    }
+
     public int Info(ref string Text)
     {
         Text = "{{EscapeCSharp(name)}} - {{EscapeCSharp(desc)}}";
@@ -61,6 +86,7 @@ public class cPlugin : cPluginContract
                 throw new InvalidOperationException("CSI native WPF plugin requires the owning STA thread.");
             var window = new MainWindow(SapModel, Complete);
             TryAttachVerifiedOwner(window);
+            TryEnableModelessKeyboardInterop(window);
             window.Show();
         }
         catch (Exception ex)
