@@ -329,13 +329,13 @@ public sealed partial class CsiPluginBuilderTools
                 "summary" => cleanName,
                 "model-audit" when ApiNamespace == "ETABSv1" => "ETABS Model Quality Auditor",
                 "foundation-results" when ApiNamespace == "SAFEv1" => "SAFE Foundation Results Viewer",
-                "dashboard" => "Engineering dashboard",
-                "results" => "Analysis results",
-                "report" => "Model report",
-                "loads" => "Load generation preview",
-                "modification" => "Model modification preview",
-                "design" => "Structural design inputs",
-                "optimization" => "Optimization study",
+                "dashboard" => "Engineering dashboard (read-only preview)",
+                "results" => "Analysis results (read-only preview)",
+                "report" => "Model report (read-only preview)",
+                "loads" => "Model inventory starter (loads - lists model data only; generates no loads)",
+                "modification" => "Model inventory starter (modification - lists model data only; writes no changes)",
+                "design" => "Model inventory starter (design - lists model data only; performs no design checks)",
+                "optimization" => "Model inventory starter (optimization - lists model data only; performs no optimization)",
                 _ => null
             };
             if (title == null || (template != "summary" && ui != "NativeWpf"))
@@ -599,6 +599,7 @@ public sealed partial class CsiPluginBuilderTools
                 no_app_xaml_rule = "Inside CSI host processes, Application.Current may be null. NativeWpf uses only window-scoped resources and framework controls, without global custom WPF metadata or compiled pack URI lookup. Standalone WpfUi uses its scoped dictionaries."
             },
             templates = new[] { "summary", isSafe ? "foundation-results" : "model-audit", "results", "dashboard", "report", "loads", "modification", "design", "optimization" },
+            template_notes = "loads, modification, design, and optimization only list model data (read-only inventory starters; they do not generate loads, modify models, design members, or optimize). results, dashboard, and report are read-only previews.",
             workspace = "Start with --plugin-workspace <dir> to scaffold into a new subdirectory (default installers omit it). Review the project, then restart the server with --plugin-workspace <dir> and --trusted-plugin-project <csproj> before calling build_and_verify_plugin.",
             discovery = "inspect_oapi_dll(query,version,library,offset) ranks installed symbols. Use product or common. Match table versions and display scope before reading rows.",
             recommended_plugin_target = "net8.0-windows (x64) with <UseWPF>true</UseWPF>, <EnableDynamicLoading>true</EnableDynamicLoading>, and <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>",

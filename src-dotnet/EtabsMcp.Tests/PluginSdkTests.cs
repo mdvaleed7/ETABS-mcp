@@ -134,4 +134,48 @@ public class PluginSdkTests
             Assert.Empty(CsiPluginBuilderTools.Search(index,"XYZZYUNKNOWN"));
         }
     }
+
+    [Theory]
+    [InlineData("loads")]
+    [InlineData("modification")]
+    [InlineData("design")]
+    [InlineData("optimization")]
+    public void StubTemplatesSayTheyOnlyListModelDataInTitlesToolDescriptionsAndDevGuide(string template)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"StubRelabel_{template}_{Guid.NewGuid():N}");
+        try
+        {
+            var sdk = new CsiPluginBuilderTools(new FakeEtabsAdapter(), CsiProductSpec.Etabs);
+            string scaf = sdk.ScaffoldNativePlugin("StubCheck", root, includeStandaloneLauncher: false, template: template);
+            Assert.Equal("ok", JsonNode.Parse(scaf)!["status"]?.ToString());
+
+            string reviewCs = File.ReadAllText(Path.Combine(root, "Review.cs"));
+            Assert.Contains("inventory", reviewCs, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Load generation preview", reviewCs);
+            Assert.DoesNotContain("Model modification preview", reviewCs);
+            Assert.DoesNotContain("Structural design inputs", reviewCs);
+            Assert.DoesNotContain("Optimization study", reviewCs);
+
+            string devGuide = sdk.GetPluginDevGuide();
+            Assert.Contains("only list model data", devGuide, StringComparison.OrdinalIgnoreCase);
+
+            foreach (var tools in new[] { McpStdioServer.BuildToolList(), SafeMcpStdioServer.BuildToolList() })
+            {
+                string toolsJson = System.Text.Json.JsonSerializer.Serialize(tools);
+                using var doc = System.Text.Json.JsonDocument.Parse(toolsJson);
+                var scaffoldTool = doc.RootElement.EnumerateArray()
+                    .Single(t => t.GetProperty("name").GetString()!.EndsWith("_scaffold_native_plugin", StringComparison.Ordinal));
+                string desc = scaffoldTool.GetProperty("description").GetString()!;
+                Assert.Contains("only list model data", desc, StringComparison.OrdinalIgnoreCase);
+                var enumValues = scaffoldTool.GetProperty("inputSchema").GetProperty("properties")
+                    .GetProperty("template").GetProperty("enum").EnumerateArray()
+                    .Select(e => e.GetString()).ToArray();
+                Assert.Contains(template, enumValues);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
 }
