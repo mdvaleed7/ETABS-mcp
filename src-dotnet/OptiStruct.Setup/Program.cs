@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using EtabsMcp.Server;
-const string title = "OptiStruct ETABS & SAFE MCP Setup v3.0.3";
+const string title = "OptiStruct ETABS & SAFE MCP Setup v3.0.4";
 var profiles = new[] { McpInstallerProfile.Etabs, McpInstallerProfile.Safe };
 string[] clientIds = ["claude", "claudecode", "codex", "gemini", "antigravity", "cursor"];
 var appIds = new[]{"etabs","safe"};

@@ -1,0 +1,66 @@
+name: Release Windows Installer
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.405
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and test solution
+        run: |
+          dotnet build OptiStruct.ETABS.sln -c Release --nologo
+          dotnet test OptiStruct.ETABS.sln -c Release --no-build --nologo
+      - name: Publish single-file setup and ChatGPT Desktop bundle
+        shell: pwsh
+        run: |
+          & ./qa/release/publish-v3.ps1 -OutputDirectory "$env:RUNNER_TEMP\optistruct-release"
+      - name: Smoke test packaged executables and isolated setup install/upgrade/uninstall
+        shell: pwsh
+        run: |
+          python ./qa/release/smoke-v3.py "$env:RUNNER_TEMP\optistruct-release"
+      - name: Create GitHub Release and attach verified artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $rel = "$env:RUNNER_TEMP\optistruct-release"
+          $notes = @(
+            "OptiStruct ETABS & SAFE MCP $tag - Unified Windows x64 Single-File Installer",
+            "",
+            "### Included Artifacts",
+            "- ``OptiStruct-MCP-Setup.exe`` - Single self-contained installer embedding verified ``etabs-mcp.exe`` (78 tools) and ``safe-mcp.exe`` (62 tools) with SHA-256 verification and scoped install/upgrade/uninstall for Claude Desktop, Claude Code, OpenAI Codex CLI, Gemini CLI, Google Antigravity, and Cursor.",
+            "- ``OptiStruct-MCP-Setup.sha256`` - SHA-256 checksum for ``OptiStruct-MCP-Setup.exe``.",
+            "- ``etabs-mcp.exe`` / ``safe-mcp.exe`` / ``payload-hashes.txt`` - Standalone self-contained Windows x64 MCP runtimes and checksums.",
+            "- ``OptiStruct-ChatGPT-Desktop.zip`` & ``OptiStruct-ChatGPT-Desktop.sha256`` - Local ChatGPT Desktop plugin marketplace bundle.",
+            "",
+            "### Highlights in $tag",
+            "- Hardened native CSI plugin builder: explicit ``--plugin-workspace`` + ``--trusted-plugin-project`` restart guidance, accurate inventory-stub labels (``loads``/``modification``/``design``/``optimization``), early ``.NET SDK 8.0.300+`` check for ``-getResultOutputFile``, and ``cAreaObj.GetOpening`` opening detection (reported as ``Opening``).",
+            "- Unified framework-only ``NativeWpf`` MVVM GUI across all ETABS and SAFE templates (including ``summary``) with Light/Dark/High Contrast themes, all states, virtualized sortable DataGrid with text+color status pills and ``Ctrl+C``, verified CSI owner handle, and ``ElementHost.EnableModelessKeyboardInterop`` verified live in ETABS 24 across 3 Tools-menu open/close/reopen cycles."
+          ) -join "`n"
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          Set-Content -Path $notesFile -Value $notes -Encoding utf8
+          gh release create $tag `
+            "$rel\setup\OptiStruct-MCP-Setup.exe" `
+            "$rel\setup\OptiStruct-MCP-Setup.sha256" `
+            "$rel\payload\etabs-mcp.exe" `
+            "$rel\payload\safe-mcp.exe" `
+            "$rel\payload\payload-hashes.txt" `
+            "$rel\OptiStruct-ChatGPT-Desktop.zip" `
+            "$rel\OptiStruct-ChatGPT-Desktop.sha256" `
+            --title "OptiStruct ETABS & SAFE MCP $tag" `
+            --notes-file $notesFile

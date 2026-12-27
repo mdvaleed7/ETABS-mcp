@@ -23,7 +23,7 @@ try {
   $plugin=Join-Path $plugins $slug
   New-Item -ItemType Directory -Path (Join-Path $plugin "bin") | Out-Null
   Copy-Item -LiteralPath (Join-Path $payload "$exe.exe") -Destination (Join-Path $plugin "bin/$exe.exe")
-  @{ '$schema'='https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';name=$slug;version='3.0.3';description="$display for local CSI desktop workflows.";extensions=@{ 'com.openai'=@{ interface=@{displayName=$display;shortDescription='Local CSI MCP over stdio';category='Engineering'} } } } |
+  @{ '$schema'='https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';name=$slug;version='3.0.4';description="$display for local CSI desktop workflows.";extensions=@{ 'com.openai'=@{ interface=@{displayName=$display;shortDescription='Local CSI MCP over stdio';category='Engineering'} } } } |
    ConvertTo-Json -Depth 10 | Set-Content (Join-Path $plugin "plugin.json") -Encoding utf8
   @{ '$schema'='https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';mcpServers=@{ $key=@{type='stdio';command='${PLUGIN_ROOT}/bin/'+$exe+'.exe';args=@('--stdio');cwd='${PLUGIN_ROOT}'} } } |
    ConvertTo-Json -Depth 10 | Set-Content (Join-Path $plugin "mcp.json") -Encoding utf8
@@ -59,4 +59,5 @@ ChatGPT and use a licensed test model for initial checks.
  if($LASTEXITCODE -ne 0){throw "Setup publish failed."}
  & (Join-Path $out "setup/OptiStruct-MCP-Setup.exe") --verify-payloads
  if($LASTEXITCODE -ne 0){throw "Embedded payload verification failed."}
+ Get-FileHash (Join-Path $out "setup/OptiStruct-MCP-Setup.exe") -Algorithm SHA256 | ForEach-Object {"$($_.Hash)  OptiStruct-MCP-Setup.exe"} | Set-Content (Join-Path $out "setup/OptiStruct-MCP-Setup.sha256") -Encoding ascii
 } finally {Pop-Location}
