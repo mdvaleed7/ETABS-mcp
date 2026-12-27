@@ -6,31 +6,70 @@ using Xunit;
 
 namespace EtabsMcp.Tests;
 
+internal static class CsiInstallProbe
+{
+    public static string? SkipReasonIfMissing(string product, string? overrideInstalledDll = null, bool useOverride = false)
+    {
+        var spec = product.Equals("SAFE", StringComparison.OrdinalIgnoreCase)
+            ? CsiProductSpec.Safe
+            : CsiProductSpec.Etabs;
+        string? dll;
+        if (useOverride)
+        {
+            dll = !string.IsNullOrWhiteSpace(overrideInstalledDll) && File.Exists(overrideInstalledDll)
+                ? overrideInstalledDll
+                : null;
+        }
+        else
+        {
+            using var adapter = new ComEtabsAdapter(spec);
+            dll = new CsiPluginBuilderTools(adapter, spec).ResolveLocalApiDllPath();
+        }
+        if (dll is not null) return null;
+        string dllName = spec.ProductName.Equals("SAFE", StringComparison.OrdinalIgnoreCase) ? "SAFEv1.dll" : "ETABSv1.dll";
+        return $"Installed CSI {spec.ProductName} API DLL ({dllName}) not found on this machine; real vendor-DLL test skipped.";
+    }
+}
+
 /// <summary>
-/// Explicitly skips real vendor-DLL tests when CSI ETABS or SAFE is not installed,
-/// instead of silently returning early and reporting a misleading green PASS.
+/// Explicitly marks a real CSI vendor-DLL [Fact] as SKIPPED when the installed DLL is absent,
+/// never silently returning early with a green PASS.
 /// </summary>
 public sealed class CsiInstalledFactAttribute : FactAttribute
 {
     public CsiInstalledFactAttribute(string product)
     {
-        var spec = product.Equals("SAFE", StringComparison.OrdinalIgnoreCase)
-            ? CsiProductSpec.Safe
-            : CsiProductSpec.Etabs;
-        using var adapter = new ComEtabsAdapter(spec);
-        var builder = new CsiPluginBuilderTools(adapter, spec);
-        if (builder.ResolveLocalApiDllPath() is null)
-        {
-            string dll = spec.ProductName.Equals("SAFE", StringComparison.OrdinalIgnoreCase) ? "SAFEv1.dll" : "ETABSv1.dll";
-            Skip = $"Installed CSI {spec.ProductName} API DLL ({dll}) not found on this machine; real vendor-DLL verification skipped (offline synthetic-contract build tests still run).";
-        }
+        string? reason = CsiInstallProbe.SkipReasonIfMissing(product);
+        if (reason is not null) Skip = reason;
+    }
+}
+
+public sealed class WindowsFactAttribute : FactAttribute
+{
+    public WindowsFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows())
+            Skip = "WPF STA harness requires Windows desktop runtime.";
+    }
+}
+
+/// <summary>
+/// Explicitly marks a real CSI vendor-DLL [Theory] as SKIPPED when the installed DLL is absent,
+/// never silently returning early with a green PASS.
+/// </summary>
+public sealed class CsiInstalledTheoryAttribute : TheoryAttribute
+{
+    public CsiInstalledTheoryAttribute(string product)
+    {
+        string? reason = CsiInstallProbe.SkipReasonIfMissing(product);
+        if (reason is not null) Skip = reason;
     }
 }
 
 /// <summary>
 /// Compiles minimal synthetic ETABSv1.dll and SAFEv1.dll reference assemblies with the verified
-/// CSI interface signatures so plugin build, contract verification, and template review tests
-/// execute genuinely on CI runners without licensed CSI software installed.
+/// CSI interface signatures so plugin build, contract verification, and compiled Review.Read
+/// tests run deterministically offline without requiring licensed CSI software.
 /// </summary>
 public sealed class SyntheticCsiApiFixture : IDisposable
 {
@@ -89,7 +128,7 @@ namespace {{ns}}
 
     public interface cPluginCallback
     {
-        void Finish(int iError);
+        void Finish(int iVal);
     }
 
     public interface cPluginContract
@@ -238,10 +277,8 @@ namespace {{ns}}
 
     public sealed record ReviewRowResult(string Group, string Key, string Detail, string State);
 
-    /// <summary>
-    /// Loads a freshly compiled review template plugin DLL in a collectible AssemblyLoadContext
-    /// against the synthetic CSI API DLL and executes Review.Read(cSapModel) with a DispatchProxy mock.
-    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Assembly> LoadedApiAssemblies = new(StringComparer.OrdinalIgnoreCase);
+
     public static ReviewRowResult[] ExecuteCompiledReviewRead(
         string builtPluginDll,
         string syntheticApiDll,
@@ -250,9 +287,13 @@ namespace {{ns}}
         Func<string, string, object?[], object?> invoke)
     {
         string outDir = Path.GetDirectoryName(builtPluginDll)!;
-        var alc = new ReviewTestLoadContext(outDir, syntheticApiDll);
-        using var apiStream = new MemoryStream(File.ReadAllBytes(syntheticApiDll));
-        Assembly apiAsm = alc.LoadFromStream(apiStream);
+        Assembly apiAsm = LoadedApiAssemblies.GetOrAdd(syntheticApiDll, static path =>
+        {
+            var apiContext = new AssemblyLoadContext($"SyntheticApi_{Guid.NewGuid():N}", isCollectible: false);
+            using var apiStream = new MemoryStream(File.ReadAllBytes(path));
+            return apiContext.LoadFromStream(apiStream);
+        });
+        var alc = new ReviewTestLoadContext(outDir, apiAsm);
         using var pluginStream = new MemoryStream(File.ReadAllBytes(builtPluginDll));
         Assembly pluginAsm = alc.LoadFromStream(pluginStream);
 
@@ -261,7 +302,16 @@ namespace {{ns}}
 
         Type reviewType = pluginAsm.GetType($"{pluginNamespace}.Review", throwOnError: true)!;
         MethodInfo readMethod = reviewType.GetMethod("Read", BindingFlags.Public | BindingFlags.Static)!;
-        object snapshot = readMethod.Invoke(null, [sapModelProxy])!;
+        object snapshot;
+        try
+        {
+            snapshot = readMethod.Invoke(null, [sapModelProxy])!;
+        }
+        catch (TargetInvocationException tie) when (tie.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(tie.InnerException).Throw();
+            throw;
+        }
         var rows = (Array)snapshot.GetType().GetProperty("Rows")!.GetValue(snapshot)!;
 
         var output = new ReviewRowResult[rows.Length];
@@ -324,24 +374,21 @@ namespace {{ns}}
     private sealed class ReviewTestLoadContext : AssemblyLoadContext
     {
         private readonly string _pluginDir;
-        private readonly string _apiDllPath;
+        private readonly Assembly _apiAsm;
         private readonly string _apiAsmName;
 
-        public ReviewTestLoadContext(string pluginDir, string apiDllPath)
+        public ReviewTestLoadContext(string pluginDir, Assembly apiAsm)
             : base($"ReviewExec_{Guid.NewGuid():N}", isCollectible: false)
         {
             _pluginDir = pluginDir;
-            _apiDllPath = apiDllPath;
-            _apiAsmName = Path.GetFileNameWithoutExtension(apiDllPath);
+            _apiAsm = apiAsm;
+            _apiAsmName = apiAsm.GetName().Name!;
         }
 
         protected override Assembly? Load(AssemblyName assemblyName)
         {
             if (string.Equals(assemblyName.Name, _apiAsmName, StringComparison.OrdinalIgnoreCase))
-            {
-                using var ms = new MemoryStream(File.ReadAllBytes(_apiDllPath));
-                return LoadFromStream(ms);
-            }
+                return _apiAsm;
             string candidate = Path.Combine(_pluginDir, (assemblyName.Name ?? "") + ".dll");
             if (!File.Exists(candidate)) return null;
             using var local = new MemoryStream(File.ReadAllBytes(candidate));

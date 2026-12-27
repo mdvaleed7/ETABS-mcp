@@ -70,4 +70,40 @@ public sealed class McpSafetyPolicyTests
         }
         finally { folder.Delete(recursive: true); }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildRejectionAndScaffoldNextStepsExplainReviewAndRestartWithBothFlags(bool safe)
+    {
+        string prefix = safe ? "safe" : "etabs";
+        var spec = safe ? CsiProductSpec.Safe : CsiProductSpec.Etabs;
+        string? rejection = McpSafetyPolicy.ReadOnly.AuthorizeLegacy(
+            $"{prefix}_build_and_verify_plugin",
+            new JsonObject { ["project_path"] = @"C:\scratch\Demo\Demo.csproj" },
+            () => new EtabsStatus(false, "", false));
+        Assert.NotNull(rejection);
+        Assert.Contains("review", rejection, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("restart", rejection, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("--plugin-workspace", rejection, StringComparison.Ordinal);
+        Assert.Contains("--trusted-plugin-project", rejection, StringComparison.Ordinal);
+
+        string root = Path.Combine(Path.GetTempPath(), $"GateMsg_{prefix}_{Guid.NewGuid():N}");
+        try
+        {
+            var builder = new CsiPluginBuilderTools(new FakeEtabsAdapter(), spec);
+            string json = builder.ScaffoldNativePlugin("GateDemo", root, includeStandaloneLauncher: false);
+            using var doc = JsonDocument.Parse(json);
+            Assert.Equal("ok", doc.RootElement.GetProperty("status").GetString());
+            string nextSteps = doc.RootElement.GetProperty("data").GetProperty("next_steps").GetRawText();
+            Assert.Contains("review", nextSteps, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("restart", nextSteps, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("--plugin-workspace", nextSteps, StringComparison.Ordinal);
+            Assert.Contains("--trusted-plugin-project", nextSteps, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
 }

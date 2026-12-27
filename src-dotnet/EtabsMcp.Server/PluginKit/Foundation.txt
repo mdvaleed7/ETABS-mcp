@@ -30,7 +30,7 @@ public static partial class Review
                 coordinates[point]=$"{point} ({x:G8}, {y:G8}, {z:G8})";
             }
             string propLabel=openRc!=0?$"Opening check failed (CSI {openRc})":isOpening?"Opening (no slab property expected)":propRc==0?property:"Property unavailable";
-            string state=openRc!=0 || (!isOpening && propRc!=0) ? "Unavailable" : "Observed";
+            string state=openRc!=0?"Unavailable":isOpening?"Opening":propRc==0?"Observed":"Unavailable";
             rows.Add(new("Geometry",area,propLabel+"   /   global XYZ in display units   /   "+string.Join("   ",points.Select(p=>coordinates[p])),state));
         }
         var combos=Names(m.RespCombo.GetNameList);

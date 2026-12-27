@@ -34,7 +34,7 @@ public static partial class Review
                 }
                 if(isOpening)
                 {
-                    rows.Add(new("Assignments",key,$"{note}   /   Opening (no section property expected)",labelRc!=0?"Review":"Observed"));
+                    rows.Add(new("Assignments",key,$"{note}   /   Opening (no section property expected)",labelRc!=0?"Review":"Opening"));
                     continue;
                 }
             }
