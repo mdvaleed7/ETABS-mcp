@@ -62,5 +62,10 @@ jobs:
             "$rel\payload\payload-hashes.txt" `
             "$rel\OptiStruct-ChatGPT-Desktop.zip" `
             "$rel\OptiStruct-ChatGPT-Desktop.sha256" `
+            "$rel\SHA256SUMS.txt" `
+            "docs\third-party\Microsoft.NETCore.App.Runtime.win-x64-10.0.16-LICENSE.TXT" `
+            "docs\third-party\Microsoft.NETCore.App.Runtime.win-x64-10.0.16-THIRD-PARTY-NOTICES.TXT" `
+            "docs\third-party\Tomlyn-2.11.6-LICENSE.txt" `
+            --verify-tag `
             --title "OptiStruct ETABS & SAFE MCP $tag" `
             --notes-file $notesFile

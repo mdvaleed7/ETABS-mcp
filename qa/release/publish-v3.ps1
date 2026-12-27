@@ -60,4 +60,10 @@ ChatGPT and use a licensed test model for initial checks.
  & (Join-Path $out "setup/OptiStruct-MCP-Setup.exe") --verify-payloads
  if($LASTEXITCODE -ne 0){throw "Embedded payload verification failed."}
  Get-FileHash (Join-Path $out "setup/OptiStruct-MCP-Setup.exe") -Algorithm SHA256 | ForEach-Object {"$($_.Hash)  OptiStruct-MCP-Setup.exe"} | Set-Content (Join-Path $out "setup/OptiStruct-MCP-Setup.sha256") -Encoding ascii
+ @(
+  (Join-Path $out "setup/OptiStruct-MCP-Setup.exe"),
+  (Join-Path $out "payload/etabs-mcp.exe"),
+  (Join-Path $out "payload/safe-mcp.exe"),
+  $chatgptZip
+ ) | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash)  $([IO.Path]::GetFileName($_))" } | Set-Content (Join-Path $out "SHA256SUMS.txt") -Encoding ascii
 } finally {Pop-Location}
